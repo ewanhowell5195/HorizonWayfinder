@@ -40,6 +40,8 @@ const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", quick
 const FOUND = "found"
 const RECENT = "recentRounds"
 const RECENT_GAMES = 2
+const SPREAD_METRES = 1500
+const NEAR_WEIGHT = 0.1
 const BEST_GUESSES = "bestGuesses"
 const MISSED = { "Wrong game": "You guessed the wrong game", "Too far away": "Your guess was too far away", "Out of time": "You ran out of time" }
 const ATLAS_RADIUS_METRES = 400
@@ -269,10 +271,26 @@ function rememberRecent(rounds) {
   writeStore(RECENT, JSON.stringify(rounds.map(round => round.name).concat(recent).slice(0, ROUNDS * RECENT_GAMES)))
 }
 
+function spreadWeight(round, picked) {
+  const nearest = Math.min(...picked.filter(other => other.game === round.game).map(other => Math.hypot(other.x - round.x, other.y - round.y)))
+  return Math.min(Math.max(nearest / SPREAD_METRES, NEAR_WEIGHT), 1)
+}
+
 function pickRounds(available) {
   const recent = new Set(readJson(RECENT) || [])
   const tier = round => !found.value.has(round.name) ? 0 : recent.has(round.name) ? 2 : 1
-  return shuffle(shuffle(available).sort((a, b) => tier(a) - tier(b)).slice(0, ROUNDS))
+  const left = available.slice()
+  const picked = []
+  while (picked.length < ROUNDS && left.length) {
+    const best = Math.min(...left.map(tier))
+    const pool = left.filter(round => tier(round) === best)
+    const weights = pool.map(round => spreadWeight(round, picked))
+    let roll = Math.random() * weights.reduce((sum, weight) => sum + weight, 0)
+    const choice = pool.find((round, n) => (roll -= weights[n]) < 0) ?? pool[pool.length - 1]
+    picked.push(choice)
+    left.splice(left.indexOf(choice), 1)
+  }
+  return shuffle(picked)
 }
 
 function addFound(name) {
