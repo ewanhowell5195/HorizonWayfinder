@@ -57,7 +57,7 @@ const REVEAL_COUNT_MS = 1600
 const REVEAL_DOCK_MS = 3000
 const SAVED_GAME = "savedGame"
 // the <title> in index.html
-const HOME_TITLE = "Horizon Wayfinder · A Photosphere Guessing Game"
+const HOME_TITLE = "Horizon Wayfinder · A GeoGuessr Style Game for Horizon"
 const GAME_SUFFIXES = { both: "", hzd: "ZeroDawn", hfw: "ForbiddenWest" }
 const GAME_TITLES = { hzd: "Horizon Zero Dawn Remastered", hfw: "Horizon Forbidden West" }
 const COMBINATIONS = ["easy", "normal", "hard"].flatMap(modeName => Object.keys(GAME_SUFFIXES).flatMap(which => TIME_LIMITS.map(time => [modeName, which, time])))
