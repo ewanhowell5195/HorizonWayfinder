@@ -1071,7 +1071,7 @@ async function submitGuess() {
   const miss = spot.layer.game !== round.game ? "Wrong game" : spot.layer.id !== answer.layer.id && (spot.layer.id === SEPARATE_PIECE || answer.layer.id === SEPARATE_PIECE) ? "Too far away" : null
   const metres = miss ? null : Math.hypot(spot.worldX - round.x, spot.worldY - round.y)
   const score = miss ? 0 : points(metres, round.game)
-  if (!found.value.has(round.name) && !devMode.value) {
+  if (!found.value.has(round.name)) {
     recordGuess(round.name, { score, game: spot.layer.game, x: Math.round(spot.worldX * 10) / 10, y: Math.round(spot.worldY * 10) / 10 })
   }
   await finishRound(round, { guess, answer: { x: answer.x, y: answer.y }, metres, miss, score })
