@@ -12,6 +12,7 @@ const HEAT_NEIGHBOUR_METRES = 1000
 const HEAT_PIXELS_PER_UNIT = 16
 const HEAT_MAX_PIXELS = 2048
 const HEAT_FADE_SECONDS = 0.4
+const REGION_FILL = 0.35
 const CLOUD_METRES = 16384
 const CLOUD_SPEED = 8
 const CELL_FADE_METRES = 150
@@ -123,6 +124,9 @@ const fragmentSource = `#version 300 es
   uniform sampler2D uHeat;
   uniform vec4 uHeatRect;
   uniform float uHeatOn;
+  uniform sampler2D uRegions;
+  uniform vec4 uRegionRect;
+  uniform float uRegionsOn;
   uniform float uTime;
   uniform vec4 uDomain;
   uniform vec3 uGrid;
@@ -170,6 +174,14 @@ const fragmentSource = `#version 300 es
       vec3 dim = vec3(dot(color, vec3(0.299, 0.587, 0.114)) * 0.45);
       vec3 ramp = heat < 0.5 ? mix(vec3(0.1, 0.35, 1.0), vec3(1.0, 0.85, 0.1), heat * 2.0) : mix(vec3(1.0, 0.85, 0.1), vec3(1.0, 0.12, 0.08), heat * 2.0 - 1.0);
       color = mix(color, mix(dim, 1.0 - (1.0 - dim) * (1.0 - ramp), smoothstep(0.02, 0.3, heat)), uHeatOn);
+    }
+    if (uRegionsOn > 0.0) {
+      vec2 regionUv = vec2(vWorld.x - uRegionRect.x, uRegionRect.y - vWorld.y) / uRegionRect.zw;
+      if (all(greaterThanEqual(regionUv, vec2(0.0))) && all(lessThanEqual(regionUv, vec2(1.0)))) {
+        ivec2 regionSize = textureSize(uRegions, 0);
+        vec3 fill = texelFetch(uRegions, clamp(ivec2(regionUv * vec2(regionSize)), ivec2(0), regionSize - 1), 0).rgb;
+        color = mix(color, fill, ${REGION_FILL.toFixed(2)});
+      }
     }
     outColor = gl_FrontFacing ? vec4(color * alpha * shade, alpha) : vec4(0.0, 0.0, 0.0, 1.0);
   }`
@@ -318,6 +330,7 @@ export async function createMap(container, { root, onPick, onHover, onView, pois
   let heatSites = null
   let heatShown = false
   let heatAmount = 0
+  const regions = {}
   let cloudsTexture = null
   let cloudsFallback = null
   const clouds = shared(`${root}clouds.avif`, decodeBitmap)
@@ -354,7 +367,7 @@ export async function createMap(container, { root, onPick, onHover, onView, pois
 
   function initGL() {
     program = createProgram(vertexSource, fragmentSource)
-    for (const name of ["uViewProj", "uRect", "uUv", "uRelief", "uSkirt", "uSolid", "uDepth", "uColor", "uBorder", "uHatch", "uOccupancy", "uReveal", "uClouds", "uRevealRect", "uRevealOn", "uHeat", "uHeatRect", "uHeatOn", "uTime", "uDomain", "uGrid", "uOffset"]) {
+    for (const name of ["uViewProj", "uRect", "uUv", "uRelief", "uSkirt", "uSolid", "uDepth", "uColor", "uBorder", "uHatch", "uOccupancy", "uReveal", "uClouds", "uRevealRect", "uRevealOn", "uHeat", "uHeatRect", "uHeatOn", "uRegions", "uRegionRect", "uRegionsOn", "uTime", "uDomain", "uGrid", "uOffset"]) {
       uniforms[name] = gl.getUniformLocation(program, name)
     }
     meshes = MESH_SIZES.map(createMesh)
@@ -381,6 +394,9 @@ export async function createMap(container, { root, onPick, onHover, onView, pois
     }
     if (heat) {
       heat = heatMask(heatPoints, heatSites)
+    }
+    for (const region of Object.values(regions)) {
+      region.texture = regionTexture(region)
     }
     needsDraw = true
   }
@@ -1410,6 +1426,7 @@ export async function createMap(container, { root, onPick, onHover, onView, pois
       gl.activeTexture(gl.TEXTURE7)
       gl.bindTexture(gl.TEXTURE_2D, heat.texture)
     }
+    gl.uniform1i(uniforms.uRegions, 8)
     gl.uniform1f(uniforms.uTime, (performance.now() / 1000 * CLOUD_SPEED) % 10000)
     if (reveal) {
       gl.uniform4f(uniforms.uRevealRect, reveal.x, reveal.y, reveal.width, reveal.height)
@@ -1430,6 +1447,13 @@ export async function createMap(container, { root, onPick, onHover, onView, pois
       gl.bindTexture(gl.TEXTURE_2D, layer.occupancyTexture)
       gl.uniform3f(uniforms.uGrid, layer.grid[0], layer.grid[1], layer.grid[2])
       gl.uniform2f(uniforms.uOffset, layer.offset[0], layer.offset[1])
+      const region = regions[layer.game]
+      gl.uniform1f(uniforms.uRegionsOn, region ? 1 : 0)
+      if (region) {
+        gl.uniform4f(uniforms.uRegionRect, region.rect[0], region.rect[1], region.rect[2], region.rect[3])
+        gl.activeTexture(gl.TEXTURE8)
+        gl.bindTexture(gl.TEXTURE_2D, region.texture)
+      }
       wanted.filter(node => node.layer === layer).forEach(drawNode)
     }
     const gameZoom = updateMarkers()
@@ -2267,6 +2291,28 @@ export async function createMap(container, { root, onPick, onHover, onView, pois
     return { texture, x: minX, y: maxY, width: maxX - minX, height: maxY - minY }
   }
 
+  function regionPixels({ index, colours, width, height }) {
+    const data = new Uint8Array(width * height * 4)
+    for (let n = 0; n < width * height; n++) {
+      const colour = colours[index[n] - 1]
+      if (colour) {
+        data.set(colour.concat(255), n * 4)
+      }
+    }
+    return data
+  }
+
+  function regionTexture({ data, width, height }) {
+    const texture = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data)
+    return texture
+  }
+
   return {
     destroy() {
       destroyed = true
@@ -2357,6 +2403,17 @@ export async function createMap(container, { root, onPick, onHover, onView, pois
         heatPoints = points
         heatSites = sites
         heat = heatMask(points, sites)
+      }
+      needsDraw = true
+    },
+    setRegions(game, region) {
+      if (regions[game]) {
+        gl.deleteTexture(regions[game].texture)
+        delete regions[game]
+      }
+      if (region) {
+        const entry = { width: region.width, height: region.height, rect: region.rect, data: regionPixels(region) }
+        regions[game] = Object.assign(entry, { texture: regionTexture(entry) })
       }
       needsDraw = true
     },
