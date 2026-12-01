@@ -68,7 +68,8 @@ export function pageHtml(index, page, origin, detail = {}) {
     [/(<meta property="og:description" content=")[^"]*/, `$1${description}`],
     url ? [/(<meta property="og:url" content=")[^"]*/, `$1${url}`] : [/\s*<meta property="og:url"[^>]*>/, ""],
     [/(<meta property="og:image" content=")[^"]*/, `$1${imageUrl}`],
-    [/(<script id="discord:component-embed" type="application\/json">)([\s\S]*?)(<\/script>)/, (whole, open, json, close) => open + embedJson(json, title, url, description, imageUrl, buttons) + close]
+    [/(<script id="discord:component-embed" type="application\/json">)([\s\S]*?)(<\/script>)/, (whole, open, json, close) => open + embedJson(json, title, url, description, imageUrl, buttons) + close],
+    [/(<div id="app">)[\s\S]*?(<\/div>\s*<noscript>)/, "$1$2"]
   ]
   let html = index
   for (const [pattern, replacement] of swaps) {

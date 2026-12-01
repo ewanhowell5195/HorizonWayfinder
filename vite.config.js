@@ -1,7 +1,8 @@
 import fs from "node:fs"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 import vue from "@vitejs/plugin-vue"
-import { defineConfig } from "vite"
+import { build, defineConfig } from "vite"
 import { PAGES, PAGE_ALIASES, challengeDetail, pageFor, pageHtml } from "./src/lib/pages.js"
 
 // the routes with a file in functions/
@@ -22,6 +23,24 @@ function minifyJson() {
         await fs.promises.writeFile(full, JSON.stringify(JSON.parse(await fs.promises.readFile(full, "utf8"))))
       }
     }
+  }
+}
+
+async function prerenderHome(root, outDir) {
+  const server = path.join(root, "node_modules", ".prerender")
+  await build({ root, configFile: false, logLevel: "warn", plugins: [vue()], build: { ssr: "src/prerender.js", outDir: server, emptyOutDir: true, copyPublicDir: false } })
+  try {
+    const { renderHome } = await import(pathToFileURL(path.join(server, "prerender.js")).href)
+    const spheres = JSON.parse(await fs.promises.readFile(path.join(root, "public", "photospheres", "photospheres.json"), "utf8"))
+    const html = await renderHome(Object.values(spheres).reduce((sum, game) => sum + Object.keys(game).length, 0))
+    const file = path.join(outDir, "index.html")
+    const index = await fs.promises.readFile(file, "utf8")
+    if (!index.includes(`<div id="app"></div>`)) {
+      throw new Error("index.html has no empty #app to put the rendered home page in")
+    }
+    await fs.promises.writeFile(file, index.replace(`<div id="app"></div>`, () => `<div id="app">${html}</div>`))
+  } finally {
+    await fs.promises.rm(server, { recursive: true })
   }
 }
 
@@ -60,6 +79,7 @@ function pageStubs() {
       for (const [route, page] of Object.keys(PAGES).map(page => [page, page]).concat(Object.entries(PAGE_ALIASES))) {
         await fs.promises.writeFile(path.join(outDir, `${route}.html`), pageHtml(index, page, "https://horizonwayfind.ing"))
       }
+      await prerenderHome(config.root, outDir)
     }
   }
 }
