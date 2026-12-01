@@ -38,6 +38,7 @@ const MAP_DELAY_MS = 1200
 const SWAP_FADE_MS = 200
 const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", quick: "play", setup: "setup", customise: "setup", challenge: "challenge", game: "game", atlas: "map" }
 const FOUND = "found"
+const MAP_TAB = "atlasTab"
 const RECENT = "recentRounds"
 const RECENT_GAMES = 2
 const SPREAD_METRES = 1500
@@ -193,7 +194,7 @@ let atlasMarkers = []
 let atlasFramed = false
 let atlasLeaving = null
 const atlasMap = ref(false)
-const mapTab = ref(readStore("mapTab") === "photospheres" || readStore("mapTab") === "dev" && devMode.value ? readStore("mapTab") : "map")
+const mapTab = ref(defaultMapTab())
 const atlasReady = ref(false)
 const mapWaiting = ref(false)
 const loadingKey = ref(0)
@@ -261,7 +262,16 @@ async function quickStart() {
   }
 }
 
+function defaultMapTab() {
+  const stored = readStore(MAP_TAB)
+  if (stored === "map" || stored === "photospheres" || stored === "dev" && devMode.value) {
+    return stored
+  }
+  return found.value.size ? "photospheres" : "map"
+}
+
 function goAtlas() {
+  mapTab.value = defaultMapTab()
   enter("atlas")
   show("atlas")
 }
@@ -306,7 +316,9 @@ function setMapTab(tab) {
   if (tab !== "dev") {
     setDevParam(null)
   }
-  writeStore("mapTab", tab)
+  if (found.value.size) {
+    writeStore(MAP_TAB, tab)
+  }
 }
 
 function applyMapTab() {
