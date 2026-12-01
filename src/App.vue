@@ -1572,7 +1572,7 @@ onBeforeUnmount(() => {
     </svg>
   </button>
   <div class="bigmap" :class="{ shown: showsMap, covered: intro, waiting: (atlas && !atlasReady) || mapWaiting, atlas: atlasMap }">
-    <MapView ref="bigmap" pois scale modes />
+    <MapView ref="bigmap" pois scale modes @tap="devSelected && deselectDev()" />
     <LoadingEmblem :key="loadingKey" class="map-loading" />
   </div>
   <div class="view-loading" :class="{ shown: viewing?.loading || resuming }">

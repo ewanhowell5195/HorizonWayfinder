@@ -246,7 +246,7 @@ async function fetchJson(url) {
   return (await fetch(url)).json()
 }
 
-export async function createMap(container, { root, onPick, onHover, onView, pois = false, scale = false, modes = false, minZoom = 0 }) {
+export async function createMap(container, { root, onPick, onTap, onHover, onView, pois = false, scale = false, modes = false, minZoom = 0 }) {
   const canvas = document.createElement("canvas")
   const overlay = document.createElementNS("http://www.w3.org/2000/svg", "svg")
   const markerLayer = document.createElement("div")
@@ -1769,8 +1769,11 @@ export async function createMap(container, { root, onPick, onHover, onView, pois
 
   function endPointer(event) {
     if (orbit || panning) {
-      if (orbit && press && event.type === "pointerup" && onPick) {
-        pickAt(event.clientX, event.clientY)
+      if (orbit && press && event.type === "pointerup") {
+        onTap?.()
+        if (onPick) {
+          pickAt(event.clientX, event.clientY)
+        }
       }
       if (!orbit || performance.now() - orbit.time > SPIN_HOLD_MS) {
         spin = { heading: 0, tilt: 0 }
@@ -1789,6 +1792,7 @@ export async function createMap(container, { root, onPick, onHover, onView, pois
       return
     }
     if (event.type === "pointerup" && press && pointers.size === 1) {
+      onTap?.()
       if (tracksHover && event.pointerType !== "mouse") {
         updateCamera()
         const point = pick(event.clientX, event.clientY)

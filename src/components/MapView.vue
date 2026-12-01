@@ -3,13 +3,13 @@ import { onBeforeUnmount, ref } from "vue"
 import { createMap } from "../lib/map.js"
 
 const props = defineProps({ pickable: Boolean, pois: Boolean, scale: Boolean, modes: Boolean, faded: Boolean })
-const emit = defineEmits(["pick"])
+const emit = defineEmits(["pick", "tap"])
 const host = ref(null)
 let map = null
 let loading = null
 
 function load() {
-  loading ??= createMap(host.value, { root: "/map/", onPick: props.pickable ? place => emit("pick", place) : null, pois: props.pois, scale: props.scale, modes: props.modes }).then(created => {
+  loading ??= createMap(host.value, { root: "/map/", onPick: props.pickable ? place => emit("pick", place) : null, onTap: () => emit("tap"), pois: props.pois, scale: props.scale, modes: props.modes }).then(created => {
     map = created
     return map
   })
