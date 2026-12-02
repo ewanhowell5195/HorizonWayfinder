@@ -54,7 +54,7 @@ function pageStubs() {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const route = req.url.split("?")[0].slice(1)
-        const number = /^daily\/(\d+)$/.exec(route)?.[1]
+        const number = /^daily\/(\d+)$/.exec(route)?.[1] ?? (route === "game" ? /[?&]daily=(\d+)/.exec(req.url)?.[1] : undefined)
         const page = number ? "daily" : pageFor(route)
         if (req.method !== "GET" || !page) {
           next()

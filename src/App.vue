@@ -29,7 +29,7 @@ import { loadTribes, tribeAt } from "./lib/tribes.js"
 import { decodeScore, decodeSeed, encodeSeed, randomCode, seededRandom, seedLink } from "./lib/seed.js"
 import { useMedia } from "./lib/media.js"
 import { pickView } from "./lib/view.js"
-import { dailyDay, dailyPath, dayLabel, fetchDaily, fetchDailyHistory, postDaily, todayUtc } from "./lib/daily.js"
+import { dailyDay, dailyNumber, dailyPath, dayLabel, fetchDaily, fetchDailyHistory, postDaily, todayUtc } from "./lib/daily.js"
 
 const COUNTDOWN = 3
 const SEPARATE_PIECE = "hfw-east"
@@ -276,6 +276,14 @@ function saveDailyResult(day, result) {
   const kept = Object.entries(Object.assign({}, dailyResults.value, { [day]: result })).sort(([a], [b]) => b.localeCompare(a)).slice(0, DAILY_KEEP)
   dailyResults.value = Object.fromEntries(kept)
   writeStore(DAILY_RESULTS, JSON.stringify(dailyResults.value))
+}
+
+function gameUrl({ seed, id, daily: day }) {
+  return `${screenUrl("game")}?seed=${seed}&id=${id}${day ? `&daily=${dailyNumber(day)}` : ""}`
+}
+
+function dailyOfGameUrl() {
+  return screenFromPath() === "game" ? dailyDay(Number(new URLSearchParams(location.search).get("daily"))) : null
 }
 
 function dailyFromPath() {
@@ -686,6 +694,12 @@ function show(screen) {
       restoreGame(saved)
       return
     }
+    const day = dailyOfGameUrl()
+    if (day) {
+      replaceScreen("daily", import.meta.env.BASE_URL + dailyPath(day))
+      show("daily")
+      return
+    }
     replaceScreen("challenge", screenUrl("challenge") + location.search)
     show("challenge")
     return
@@ -772,7 +786,7 @@ function replay({ mode: modeName, games: which, time }) {
 
 function viewBest(key) {
   const saved = readJson(key)
-  enter("game", `${screenUrl("game")}?seed=${saved.seed}&id=${saved.id}`)
+  enter("game", gameUrl(saved))
   restoreGame(saved)
 }
 
@@ -1526,7 +1540,7 @@ function begin(rounds, gameRulesValue, time = 0, { daily: day = null, dailyScore
   rememberRecent(rounds)
   game.seed = encodeSeed(game)
   game.id = Math.random().toString(36).slice(2, 8)
-  const url = `${screenUrl("game")}?seed=${game.seed}&id=${game.id}`
+  const url = gameUrl(game)
   if (history.state?.screen === "game") {
     replaceScreen("game", url)
   } else {
@@ -1638,6 +1652,9 @@ onMounted(async () => {
     replaceScreen("game", location.href)
     challenge.value = null
     restoring.value = true
+  } else if (dailyOfGameUrl()) {
+    replaceScreen("daily", import.meta.env.BASE_URL + dailyPath(dailyOfGameUrl()))
+    challenge.value = null
   } else if (challenge.value) {
     replaceScreen("challenge", screenUrl("challenge") + location.search)
   } else {

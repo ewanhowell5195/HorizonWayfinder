@@ -1,8 +1,9 @@
-import { challengeDetail, pageHtml } from "../src/lib/pages.js"
+import { challengeDetail, dailyDetail, pageHtml } from "../src/lib/pages.js"
 
 export async function onRequestGet({ request, env }) {
   const url = new URL(request.url)
-  const detail = challengeDetail(url.search, url.origin)
+  const daily = url.pathname.replace(/\/$/, "") === "/game" && /^\d+$/.test(url.searchParams.get("daily") ?? "") ? Number(url.searchParams.get("daily")) : null
+  const detail = daily === null ? challengeDetail(url.search, url.origin) : dailyDetail(daily, "", url.origin)
   if (!detail) {
     return env.ASSETS.fetch(request)
   }
@@ -10,5 +11,5 @@ export async function onRequestGet({ request, env }) {
   if (!index.ok) {
     throw new Error(`index.html: ${index.status}`)
   }
-  return new Response(pageHtml(await index.text(), "challenge", url.origin, detail), { headers: { "Content-Type": "text/html; charset=utf-8" } })
+  return new Response(pageHtml(await index.text(), daily === null ? "challenge" : "daily", url.origin, detail), { headers: { "Content-Type": "text/html; charset=utf-8" } })
 }
