@@ -865,20 +865,24 @@ a.mark[href]:hover {
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 2px 4px rgba(0, 0, 0, 0.6);
 }
 
-.marker.dev.dimmed {
+.marker.atlas.dimmed {
   opacity: 0;
   pointer-events: none;
 }
 
-.marker.dev.dimmed .dot {
+.marker.atlas.dimmed .dot {
   pointer-events: none;
 }
 
-.marker.dev.selected {
+.marker.atlas.selected, .marker.atlas.hovered {
   z-index: 1;
 }
 
-.marker.dev.selected .dot {
+.marker.atlas.hovered .dot {
+  transform: scale(1.25);
+}
+
+.marker.atlas.selected .dot {
   transform: scale(1.5);
 }
 
