@@ -43,6 +43,7 @@ const MAP_TAB = "atlasTab"
 const DAILY_RESULTS = "dailyResults"
 const DAILY_STARTED = "dailyStarted"
 const DAILY_KEEP = 30
+const DAILY_GAMES = "dailyGames"
 const CLOCK_TICK_MS = 30000
 const MAP_SORT = "atlasSort"
 const MAP_CLICK = "atlasClick"
@@ -138,6 +139,8 @@ const dailyResults = ref(readJson(DAILY_RESULTS) || {})
 const clockNow = ref(Date.now())
 const dailyHistory = ref(null)
 const dailyFocus = ref(null)
+const dailyGames = ref(readJson(DAILY_GAMES) || {})
+const dailyProgress = computed(() => Object.keys(dailyGames.value).filter(day => dailyGames.value[day].state !== "summary"))
 const dailyCard = computed(() => daily.value ? { title: dayLabel(daily.value.day), played: Boolean(dailyResults.value[daily.value.day]) } : null)
 const atlasPicked = ref(null)
 const atlasHovered = ref(null)
@@ -279,7 +282,7 @@ function saveDailyResult(day, result) {
 }
 
 function gameUrl({ seed, id, daily: day }) {
-  return `${screenUrl("game")}?${day ? `daily=${dailyNumber(day)}` : `seed=${seed}`}&id=${id}`
+  return `${screenUrl("game")}?${day ? `daily=${dailyNumber(day)}` : `seed=${seed}&id=${id}`}`
 }
 
 function dailyOfGameUrl() {
@@ -356,8 +359,20 @@ async function playDaily() {
   }
   const started = readJson(DAILY_STARTED) || []
   const scored = !started.includes(today.day) && !dailyResults.value[today.day]
-  writeStore(DAILY_STARTED, JSON.stringify([today.day].concat(started.filter(day => day !== today.day)).slice(0, DAILY_KEEP)))
-  playSeed(today.seed, { daily: today.day, dailyScored: scored })
+  if (!dailyProgress.value.includes(today.day)) {
+    writeStore(DAILY_STARTED, JSON.stringify([today.day].concat(started.filter(day => day !== today.day)).slice(0, DAILY_KEEP)))
+  }
+  startDaily(today.day, today.seed, scored)
+}
+
+function startDaily(day, seed, scored = false) {
+  const saved = savedGame({ daily: day })
+  if (saved && saved.state !== "summary") {
+    enter("game", gameUrl(saved))
+    restoreGame(saved)
+    return
+  }
+  playSeed(seed, { daily: day, dailyScored: scored })
 }
 
 function submitDaily(day, score) {
@@ -1096,9 +1111,14 @@ function gameSnapshot() {
 }
 
 function saveGame() {
+  const snapshot = gameSnapshot()
   try {
-    sessionStorage.setItem(SAVED_GAME, JSON.stringify(gameSnapshot()))
+    sessionStorage.setItem(SAVED_GAME, JSON.stringify(snapshot))
   } catch {}
+  if (game.daily && game.daily === todayUtc()) {
+    dailyGames.value = { [game.daily]: snapshot }
+    writeStore(DAILY_GAMES, JSON.stringify(dailyGames.value))
+  }
 }
 
 function gameParams() {
@@ -1107,10 +1127,13 @@ function gameParams() {
 }
 
 function sameGame(entry, { seed, id, daily: day }) {
-  return entry.id === id && (seed ? entry.seed === seed : Boolean(day) && entry.daily === day)
+  return day ? entry.daily === day : !entry.daily && entry.seed === seed && entry.id === id
 }
 
 function savedGame(params) {
+  if (dailyGames.value[params.daily]) {
+    return dailyGames.value[params.daily]
+  }
   try {
     const saved = JSON.parse(sessionStorage.getItem(SAVED_GAME))
     return saved && sameGame(saved, params) ? saved : null
@@ -1854,7 +1877,7 @@ onBeforeUnmount(() => {
   <GamesScreen :visible="isMenu && !challenge && choosing && !(pickingAreas && phone)" back @back="goBack" :phone="phone" @customise="goTo('areas')" :ready="canPlay" :counts="counts" :location-counts="locationCounts" :available="choices.length" :games="games" :preview="previewGame" :lit="litAreas" :lit-tribes="litTribes" :tribe-areas="tribeAreas" :frames="tribeFrames" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" :seed="seedInput" :seed-error="seedError" @games="setGames" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" @seed="openChallenge" />
   <AreasScreen :visible="isMenu && !challenge && choosing && pickingAreas && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :location-counts="locationCounts" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" />
   <ScoresScreen :visible="isMenu && !challenge && scoresPage" back @back="goBack" :groups="breakdown" @best="viewBest" @replay="replay" />
-  <DailyScreen :visible="isMenu && !challenge && dailyPage" back @back="goBack" :ready="canPlay" :today="daily" :focus="dailyFocus" :results="dailyResults" :history="dailyHistory" :now="clockNow" :max="ROUNDS * MAX_POINTS" @play="playDaily" @replay="row => playSeed(row.seed, { daily: row.day })" @open="openDaily" @today="goTo('daily')" />
+  <DailyScreen :visible="isMenu && !challenge && dailyPage" back @back="goBack" :ready="canPlay" :today="daily" :focus="dailyFocus" :results="dailyResults" :progress="dailyProgress" :history="dailyHistory" :now="clockNow" :max="ROUNDS * MAX_POINTS" @play="playDaily" @replay="row => startDaily(row.day, row.seed)" @open="openDaily" @today="goTo('daily')" />
   <SetupScreen :visible="isMenu && !challenge && setup && !(customising && phone)" back @back="goBack" :ready="canPlay" :scored="scored" :available="choices.length" :rounds="roundCount" :games="chosenGames" :mode="mode" :custom-rules="customRules" :best="best" :last="last" :average="average" :phone="phone" :time="timeLimit" @start="newGame" @mode="setMode" @rule="setRule" @time="setTimeLimit" @customise="goTo('customise')" />
   <CustomiseScreen :visible="isMenu && !challenge && setup && customising && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :rounds="roundCount" :custom-rules="customRules" @start="newGame" @rule="setRule" />
   <RoundIntro :visible="intro" :number="status.index" :count="status.count" :progress="status.progress" :label="status.label" :tip="status.tip" :mode="gameMode" :time="gameTime" :countdown="status.countdown" :steps="COUNTDOWN" :waiting="status.waiting" :held="status.held" @begin="startHeld" />

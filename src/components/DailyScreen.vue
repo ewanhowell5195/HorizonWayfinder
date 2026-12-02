@@ -5,7 +5,7 @@
   import DailyGraph from "./DailyGraph.vue"
   import MenuScreen from "./MenuScreen.vue"
 
-  const props = defineProps({ visible: Boolean, ready: Boolean, today: Object, focus: Object, results: Object, history: Array, now: Number, max: Number })
+  const props = defineProps({ visible: Boolean, ready: Boolean, today: Object, focus: Object, results: Object, progress: Array, history: Array, now: Number, max: Number })
   const emit = defineEmits(["play", "replay", "open", "today"])
   const picked = ref(null)
   const shown = computed(() => props.focus && props.focus.day !== props.today?.day ? props.focus : null)
@@ -20,6 +20,10 @@
 
   function score(value) {
     return Number.isInteger(value) ? value.toLocaleString() : "-"
+  }
+
+  function playLabel(day, result) {
+    return props.progress.includes(day) ? "Continue" : result ? "Replay" : "Play"
   }
 
   function percent(value) {
@@ -57,8 +61,8 @@
       </div>
       <DailyGraph v-if="result" class="graph" :spread="result.spread" :score="result.score" :max="max" :percentile="result.percentile" ready />
       <div class="button-row">
-        <button v-if="shown" class="action" :class="{ secondary: result }" type="button" :disabled="!ready || !shown.seed" @click="emit('replay', shown)">{{ result ? "Replay" : "Play" }}<ArrowIcon /></button>
-        <button v-else class="action" :class="{ secondary: result }" type="button" :disabled="!ready || !today" @click="emit('play')">{{ result ? "Replay" : "Play" }}<ArrowIcon /></button>
+        <button v-if="shown" class="action" :class="{ secondary: result }" type="button" :disabled="!ready || !shown.seed" @click="emit('replay', shown)">{{ playLabel(day, result) }}<ArrowIcon /></button>
+        <button v-else class="action" :class="{ secondary: result }" type="button" :disabled="!ready || !today" @click="emit('play')">{{ playLabel(day, result) }}<ArrowIcon /></button>
         <button v-if="shown" class="secondary action" type="button" @click="emit('today')">Today's daily</button>
       </div>
       <p v-if="shown" class="unscored">Past dailies are not saved.</p>
@@ -86,7 +90,7 @@
           <span role="cell" class="mine">{{ score(row.result?.score) }}</span>
           <span role="cell">{{ percent(row.result?.percentile) }}</span>
           <span role="cell">{{ score(row.average ?? row.result?.average) }}</span>
-          <span role="cell" class="play"><button class="text-button" type="button" :disabled="!ready" :title="`Play the ${dayLabel(row.day)} daily, not saved`" @click="emit('replay', row)">{{ row.result ? "Replay" : "Play" }}<ArrowIcon /></button></span>
+          <span role="cell" class="play"><button class="text-button" type="button" :disabled="!ready" :title="`Play the ${dayLabel(row.day)} daily, not saved`" @click="emit('replay', row)">{{ playLabel(row.day, row.result) }}<ArrowIcon /></button></span>
         </div>
       </div>
     </section>
