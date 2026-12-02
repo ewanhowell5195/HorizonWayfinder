@@ -159,6 +159,12 @@ button.secondary, .button.secondary {
   clip-path: polygon(calc(-1 * var(--tuck)) 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%, 0 var(--tuck));
 }
 
+.button-row > :not(:first-child):not(:has(> small))::after {
+  content: "";
+  flex: none;
+  margin-left: calc(var(--tuck) * 0.65 - var(--item-gap, 0px));
+}
+
 .button-row > .secondary {
   --fill: rgba(255, 255, 255, 0.1);
   border: 0;
@@ -209,16 +215,17 @@ button.secondary, .button.secondary {
     clip-path: polygon(0 calc(var(--gap) * 1.4142), calc(var(--step) - var(--gap) * 0.4142) calc(var(--step) + var(--gap)), calc(100% - var(--step) - var(--gap) * 0.4142) calc(var(--step) + var(--gap)), 100% calc(var(--step) * 2 + var(--gap) * 1.4142), 100% 100%, 16px 100%, 0 calc(100% - 16px));
   }
 
-  .button-row.stack > .below::before {
+  .button-row.stack > .below::before, .button-row.stack > .below::after {
     display: none;
   }
 }
 
 .action {
   --pad-y: 17px;
+  --item-gap: 14px;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--item-gap);
   padding: var(--pad-y) 30px var(--pad-y) 34px;
   font-size: 17px;
   letter-spacing: 0.22em;
