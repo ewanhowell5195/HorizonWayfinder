@@ -15,7 +15,7 @@ preload.decode().catch(() => {})
 <style scoped>
 .loading-emblem {
   width: 180px;
-  aspect-ratio: 120 / 64;
+  height: 96px;
   overflow: hidden;
 }
 

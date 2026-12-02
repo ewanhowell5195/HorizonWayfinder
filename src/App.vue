@@ -42,7 +42,6 @@ const MAP_TAB = "atlasTab"
 const MAP_SORT = "atlasSort"
 const MAP_CLICK = "atlasClick"
 const FOCUS_METRES = 1500
-// .atlas-card in AtlasScreen.vue: 320px wide, clamp(20px, 3.6vh, 34px) from the right; on phones 64px from the top and at most 40dvh tall
 const SIDEBAR = { width: 320, edge: [20, 0.036, 34], gap: 16 }
 const SIDEBAR_PHONE = { top: 64, height: 0.4, gap: 12 }
 const RECENT = "recentRounds"
