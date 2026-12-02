@@ -18,7 +18,7 @@ export const PAGES = {
   daily: {
     name: "Daily Challenge",
     description: "The same five photospheres for everyone, every day. One scored try, ranked against everyone who plays.",
-    image: "social/challenge.jpg",
+    image: "social/daily.jpg",
     buttons: [["Play the Daily", "daily"], ["Play", "play"]]
   },
   challenge: {
