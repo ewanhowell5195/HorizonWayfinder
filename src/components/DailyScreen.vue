@@ -1,5 +1,5 @@
 <script setup>
-  import { computed, ref } from "vue"
+  import { computed, ref, watch } from "vue"
   import { dayLabel, untilLabel } from "../lib/daily.js"
   import ArrowIcon from "./ArrowIcon.vue"
   import DailyGraph from "./DailyGraph.vue"
@@ -17,13 +17,20 @@
   const yours = computed(() => past.value.filter(row => row.result))
   const filter = computed(() => yours.value.length ? picked.value ?? "yours" : "all")
   const rows = computed(() => filter.value === "yours" ? yours.value : past.value)
+  const progressShown = ref(props.progress)
+
+  watch(() => [props.visible, props.progress], () => {
+    if (props.visible) {
+      progressShown.value = props.progress
+    }
+  })
 
   function score(value) {
     return Number.isInteger(value) ? value.toLocaleString() : "-"
   }
 
   function playLabel(day, result) {
-    return props.progress.includes(day) ? "Continue" : result ? "Replay" : "Play"
+    return progressShown.value.includes(day) ? "Continue" : result ? "Replay" : "Play"
   }
 
   function percent(value) {
