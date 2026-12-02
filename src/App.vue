@@ -41,7 +41,6 @@ const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", setup
 const FOUND = "found"
 const MAP_TAB = "atlasTab"
 const DAILY_RESULTS = "dailyResults"
-const DAILY_STARTED = "dailyStarted"
 const DAILY_KEEP = 30
 const DAILY_GAMES = "dailyGames"
 const CLOCK_TICK_MS = 30000
@@ -357,12 +356,7 @@ async function playDaily() {
   if (!today) {
     return
   }
-  const started = readJson(DAILY_STARTED) || []
-  const scored = !started.includes(today.day) && !dailyResults.value[today.day]
-  if (!dailyProgress.value.includes(today.day)) {
-    writeStore(DAILY_STARTED, JSON.stringify([today.day].concat(started.filter(day => day !== today.day)).slice(0, DAILY_KEEP)))
-  }
-  startDaily(today.day, today.seed, scored)
+  startDaily(today.day, today.seed, !dailyResults.value[today.day])
 }
 
 function startDaily(day, seed, scored = false) {
