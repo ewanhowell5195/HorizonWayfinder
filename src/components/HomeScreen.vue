@@ -5,8 +5,8 @@ import HomeAbout from "./HomeAbout.vue"
 import MenuScreen from "./MenuScreen.vue"
 import SlapTitle from "./SlapTitle.vue"
 
-const props = defineProps({ visible: Boolean, count: Number, found: Number, ready: Boolean, best: Number, last: Number, average: Number })
-const emit = defineEmits(["play", "quick", "atlas", "fold", "scores"])
+const props = defineProps({ visible: Boolean, count: Number, found: Number, ready: Boolean, best: Number, last: Number, average: Number, daily: Object })
+const emit = defineEmits(["play", "daily", "atlas", "fold", "scores"])
 const played = computed(() => props.best !== null && props.best !== undefined)
 
 const countLabel = computed(() => props.count ? `${props.count} locations` : "")
@@ -29,8 +29,8 @@ function play() {
     <p class="lede rise" style="--i: 3">Each round puts you somewhere in Horizon Zero Dawn or Horizon Forbidden West. Have a look around, then drop a pin on the map where you think you are.</p>
     <div class="button-row stack rise" style="--i: 4">
       <button class="action above" type="button" :disabled="!ready" @click="play">Play<ArrowIcon /></button>
-      <button class="secondary bright action above" type="button" :disabled="!ready" @click="emit('quick')">Quick start</button>
-      <button class="secondary action atlas below" type="button" :disabled="!ready" @click="emit('atlas')">View Map<small v-if="found">{{ found }} found</small></button>
+      <button class="secondary bright action above captioned" type="button" :disabled="!ready" @click="emit('daily')">Daily<small v-if="daily">{{ daily.played ? "Played" : daily.title }}</small></button>
+      <button class="secondary action atlas captioned below" type="button" :disabled="!ready" @click="emit('atlas')">View Map<small v-if="found">{{ found }} found</small></button>
     </div>
     <ol class="steps rise" style="--i: 5">
       <li><em>01</em><strong>Look around</strong><span>Drag to turn, scroll to zoom in on the details.</span></li>
@@ -66,19 +66,24 @@ function play() {
   }
 }
 
-.atlas {
+.captioned {
   align-items: baseline;
 }
 
-.atlas small {
+.captioned small {
   font-size: 11px;
   letter-spacing: 0.14em;
   color: var(--muted);
   transition: color 0.2s ease;
 }
 
-.atlas:hover:not(:disabled) small {
+.captioned:hover:not(:disabled) small {
   color: var(--text);
+}
+
+.captioned.bright small, .captioned.bright:hover:not(:disabled) small {
+  color: inherit;
+  opacity: 0.55;
 }
 
 .steps {
@@ -194,7 +199,7 @@ function play() {
     grid-column: 1 / -1;
   }
 
-  .atlas small {
+  .captioned small {
     display: none;
   }
 

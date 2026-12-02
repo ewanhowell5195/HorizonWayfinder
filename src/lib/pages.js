@@ -1,4 +1,5 @@
-import { MAX_POINTS } from "./game.js"
+import { dailyDay, dailyPath, dayLabel, todayUtc } from "./daily.js"
+import { MAX_POINTS, ROUNDS } from "./game.js"
 import { decodeScore, decodeSeed } from "./seed.js"
 
 export const PAGES = {
@@ -13,6 +14,12 @@ export const PAGES = {
     description: "Explore the maps of Horizon Zero Dawn and Horizon Forbidden West, and every photosphere you have found.",
     image: "social/map.jpg",
     buttons: [["Open the map", "map"], ["Play", "play"]]
+  },
+  daily: {
+    name: "Daily Challenge",
+    description: "The same five photospheres for everyone, every day. One scored try, ranked against everyone who plays.",
+    image: "social/challenge.jpg",
+    buttons: [["Play the Daily", "daily"], ["Play", "play"]]
   },
   challenge: {
     name: "Challenge",
@@ -44,6 +51,19 @@ export function challengeDetail(search, origin) {
   }
 }
 
+export function dailyDetail(number, search, origin) {
+  const day = dailyDay(number) ?? todayUtc()
+  const max = ROUNDS * MAX_POINTS
+  const score = dailyDay(number) ? decodeScore(search, max) : null
+  const url = `${origin}/${dailyPath(day, score)}`
+  return {
+    name: `Daily · ${dayLabel(day)}`,
+    description: score === null ? `The daily from ${dayLabel(day)}. The same five photospheres for everyone.` : `Score to beat: ${score.toLocaleString("en")} out of ${max.toLocaleString("en")}. Play the same five photospheres and see if you can do better.`,
+    url,
+    buttons: [["Play the Daily", url]]
+  }
+}
+
 function embedJson(json, title, url, description, imageUrl, buttons) {
   const embed = JSON.parse(json)
   embed.component.components = [
@@ -55,7 +75,7 @@ function embedJson(json, title, url, description, imageUrl, buttons) {
 
 export function pageHtml(index, page, origin, detail = {}) {
   const base = PAGES[page]
-  const title = `${base.name} · Horizon Wayfinder`
+  const title = `${detail.name ?? base.name} · Horizon Wayfinder`
   const description = detail.description ?? base.description
   const url = detail.url ?? (base.linked === false ? null : `${origin}/${page}`)
   const buttons = detail.buttons ?? base.buttons.map(([label, route]) => [label, `${origin}/${route}`])

@@ -3,7 +3,7 @@ import path from "node:path"
 import { pathToFileURL } from "node:url"
 import vue from "@vitejs/plugin-vue"
 import { build, defineConfig } from "vite"
-import { PAGES, PAGE_ALIASES, challengeDetail, pageFor, pageHtml } from "./src/lib/pages.js"
+import { PAGES, PAGE_ALIASES, challengeDetail, dailyDetail, pageFor, pageHtml } from "./src/lib/pages.js"
 
 // the routes with a file in functions/
 const CHALLENGE_ROUTES = ["challenge", "game"]
@@ -54,7 +54,8 @@ function pageStubs() {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const route = req.url.split("?")[0].slice(1)
-        const page = pageFor(route)
+        const number = /^daily\/(\d+)$/.exec(route)?.[1]
+        const page = number ? "daily" : pageFor(route)
         if (req.method !== "GET" || !page) {
           next()
           return
@@ -63,6 +64,10 @@ function pageStubs() {
           const index = await server.transformIndexHtml(req.url, await fs.promises.readFile(path.join(config.root, "index.html"), "utf8"))
           res.setHeader("Content-Type", "text/html; charset=utf-8")
           const origin = `${req.headers["x-forwarded-proto"] || "http"}://${req.headers["x-forwarded-host"] || req.headers.host}`
+          if (number) {
+            res.end(pageHtml(index, "daily", origin, dailyDetail(Number(number), req.url, origin)))
+            return
+          }
           const detail = CHALLENGE_ROUTES.includes(route) ? challengeDetail(req.url, origin) : null
           res.end(pageHtml(index, detail ? "challenge" : page, origin, detail ?? {}))
         } catch (error) {

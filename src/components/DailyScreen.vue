@@ -1,0 +1,297 @@
+<script setup>
+  import { computed, ref } from "vue"
+  import { dayLabel, untilLabel } from "../lib/daily.js"
+  import ArrowIcon from "./ArrowIcon.vue"
+  import DailyGraph from "./DailyGraph.vue"
+  import MenuScreen from "./MenuScreen.vue"
+
+  const props = defineProps({ visible: Boolean, ready: Boolean, today: Object, focus: Object, results: Object, history: Array, now: Number, max: Number })
+  const emit = defineEmits(["play", "replay", "open", "today"])
+  const picked = ref(null)
+  const shown = computed(() => props.focus && props.focus.day !== props.today?.day ? props.focus : null)
+  const day = computed(() => shown.value?.day ?? props.today?.day ?? null)
+  const result = computed(() => day.value ? props.results[day.value] : null)
+  const target = computed(() => props.focus?.day === day.value ? props.focus.score : null)
+  const until = computed(() => props.today ? untilLabel(props.today.next - props.now) : "")
+  const past = computed(() => (props.history || []).map(row => Object.assign({ result: props.results[row.day] || null }, row)))
+  const yours = computed(() => past.value.filter(row => row.result))
+  const filter = computed(() => yours.value.length ? picked.value ?? "yours" : "all")
+  const rows = computed(() => filter.value === "yours" ? yours.value : past.value)
+
+  function score(value) {
+    return Number.isInteger(value) ? value.toLocaleString() : "-"
+  }
+
+  function percent(value) {
+    return Number.isInteger(value) ? `${value}%` : "-"
+  }
+</script>
+
+<template>
+  <MenuScreen :visible="visible" :width="760">
+    <p class="eyebrow rise" style="--i: 1">{{ day ? dayLabel(day) : "Same five for everyone" }}</p>
+    <h1 class="screen-title rise" style="--i: 2"><span>Daily</span><span class="outline">Challenge</span></h1>
+    <section class="today rise" style="--i: 3">
+      <p v-if="!result" class="lede">{{ shown ? `The daily from ${dayLabel(shown.day)}. Same five photospheres as everyone who played it that day.` : "Five photospheres, the same for everyone today. Your first try is scored and ranked against everyone else who plays it." }}</p>
+      <div class="summary">
+        <div v-if="result" class="item">
+          <small class="label">Your score</small>
+          <strong class="caps">{{ score(result.score) }}</strong>
+          <span>Out of {{ max.toLocaleString() }}</span>
+        </div>
+        <div v-else class="item">
+          <small class="label">Mode</small>
+          <strong class="caps">Normal</strong>
+          <span>5 rounds, no time limit</span>
+        </div>
+        <div v-if="Number.isInteger(target)" class="item target">
+          <small class="label">Score to beat</small>
+          <strong class="caps">{{ score(target) }}</strong>
+          <span>Out of {{ max.toLocaleString() }}</span>
+        </div>
+        <div v-if="!shown" class="item">
+          <small class="label">Next daily</small>
+          <strong class="caps">{{ until || "-" }}</strong>
+          <span>Midnight UTC</span>
+        </div>
+      </div>
+      <DailyGraph v-if="result" class="graph" :spread="result.spread" :score="result.score" :max="max" :percentile="result.percentile" ready />
+      <div class="button-row">
+        <button v-if="shown" class="action" :class="{ secondary: result }" type="button" :disabled="!ready || !shown.seed" @click="emit('replay', shown)">{{ result ? "Replay" : "Play" }}<ArrowIcon /></button>
+        <button v-else class="action" :class="{ secondary: result }" type="button" :disabled="!ready || !today" @click="emit('play')">{{ result ? "Replay" : "Play" }}<ArrowIcon /></button>
+        <button v-if="shown" class="secondary action" type="button" @click="emit('today')">Today's daily</button>
+      </div>
+      <p v-if="shown" class="unscored">Past dailies are not saved.</p>
+      <p v-else-if="result" class="unscored">Replays are not saved.</p>
+    </section>
+    <section class="past rise" style="--i: 4">
+      <div class="past-head">
+        <h2 class="caps">Past dailies</h2>
+        <div v-if="yours.length" class="toggle" role="radiogroup" aria-label="Which past dailies">
+          <button v-for="option in ['yours', 'all']" :key="option" type="button" role="radio" :class="{ selected: filter === option }" :aria-checked="filter === option" @click="picked = option">{{ option === "all" ? "All" : "Yours" }}</button>
+        </div>
+      </div>
+      <p v-if="!history" class="unscored">Loading past dailies</p>
+      <p v-else-if="!rows.length" class="unscored">No past dailies yet.</p>
+      <div v-else class="table" role="table" aria-label="Past dailies">
+        <div class="row head" role="row">
+          <span role="columnheader">Date</span>
+          <span role="columnheader">Your score</span>
+          <span role="columnheader">Better than</span>
+          <span role="columnheader">Average</span>
+          <span role="columnheader"><span class="hidden">Play</span></span>
+        </div>
+        <div v-for="row in rows" :key="row.day" class="row" role="row">
+          <span role="cell" class="date"><button class="text-button" type="button" :title="`Open the ${dayLabel(row.day)} daily`" @click="emit('open', row.day)">{{ dayLabel(row.day) }}</button></span>
+          <span role="cell" class="mine">{{ score(row.result?.score) }}</span>
+          <span role="cell">{{ percent(row.result?.percentile) }}</span>
+          <span role="cell">{{ score(row.average ?? row.result?.average) }}</span>
+          <span role="cell" class="play"><button class="text-button" type="button" :disabled="!ready" :title="`Play the ${dayLabel(row.day)} daily, not saved`" @click="emit('replay', row)">{{ row.result ? "Replay" : "Play" }}<ArrowIcon /></button></span>
+        </div>
+      </div>
+    </section>
+  </MenuScreen>
+</template>
+
+<style scoped>
+  .today {
+    display: grid;
+    justify-items: start;
+    margin: 0 0 clamp(28px, 5vh, 48px);
+  }
+
+  .today .lede {
+    margin-top: 0;
+  }
+
+  .summary {
+    display: grid;
+    grid-template-columns: repeat(3, max-content);
+    gap: 12px 56px;
+  }
+
+  .item {
+    display: grid;
+    gap: 4px;
+  }
+
+  .item strong {
+    font-size: 24px;
+  }
+
+  .item span {
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .target strong {
+    color: var(--accent);
+  }
+
+  .graph {
+    width: min(100%, 460px);
+    margin-top: 18px;
+  }
+
+  .button-row {
+    width: fit-content;
+    margin-top: clamp(20px, 3.4vh, 32px);
+  }
+
+  .today .unscored {
+    margin-top: 10px;
+  }
+
+  .past-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin: 0 0 8px;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 22px;
+    color: var(--accent);
+  }
+
+  .toggle {
+    display: flex;
+    gap: 4px;
+  }
+
+  .toggle button {
+    padding: 6px 12px;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    color: var(--muted);
+    background: none;
+    user-select: none;
+    transition: color 0.2s ease, background 0.2s ease;
+  }
+
+  .toggle button:hover {
+    color: var(--text);
+    filter: none;
+  }
+
+  .toggle button.selected {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.12);
+  }
+
+  .past .unscored {
+    margin-top: 12px;
+  }
+
+  .table {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(4, max-content);
+    --column-gap: 28px;
+  }
+
+  .row {
+    display: contents;
+  }
+
+  .row > * {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .row > * + * {
+    padding-left: var(--column-gap);
+  }
+
+  .row > .date {
+    white-space: nowrap;
+    text-align: left;
+  }
+
+  .date button {
+    font-size: inherit;
+    font-weight: 400;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--text);
+  }
+
+  .date button:hover:not(:disabled) {
+    color: var(--accent);
+  }
+
+  .mine {
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  .head > * {
+    padding-top: 0;
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .head > :first-child {
+    text-align: left;
+  }
+
+  .hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .play button {
+    display: inline-flex;
+    gap: 6px;
+  }
+
+  .play svg {
+    width: 12px;
+    height: 12px;
+    transition: translate 0.25s ease;
+  }
+
+  .play button:hover:not(:disabled) {
+    color: var(--accent);
+  }
+
+  .play button:hover:not(:disabled) svg {
+    translate: 3px 0;
+  }
+
+  @media (max-width: 760px) {
+    .summary {
+      grid-template-columns: repeat(2, max-content);
+      gap: 16px 32px;
+    }
+
+    .item strong {
+      font-size: 20px;
+    }
+
+    .table {
+      grid-template-columns: max-content minmax(0, 1fr) repeat(2, max-content);
+      --column-gap: 14px;
+      font-size: 13px;
+    }
+
+    .row > :nth-child(4) {
+      display: none;
+    }
+  }
+
+  @media (max-width: 420px) {
+    .button-row {
+      width: auto;
+    }
+  }
+</style>

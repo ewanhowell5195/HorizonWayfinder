@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, w
 import AtlasScreen from "./components/AtlasScreen.vue"
 import LoadingEmblem from "./components/LoadingEmblem.vue"
 import ChallengeScreen from "./components/ChallengeScreen.vue"
+import DailyScreen from "./components/DailyScreen.vue"
 import GameHud from "./components/GameHud.vue"
 import GuessPanel from "./components/GuessPanel.vue"
 import HomeScreen from "./components/HomeScreen.vue"
@@ -14,7 +15,6 @@ import SlideBackdrop from "./components/SlideBackdrop.vue"
 import GamesScreen from "./components/GamesScreen.vue"
 import AreasScreen from "./components/AreasScreen.vue"
 import SetupScreen from "./components/SetupScreen.vue"
-import QuickScreen from "./components/QuickScreen.vue"
 import ScoresScreen from "./components/ScoresScreen.vue"
 import CustomiseScreen from "./components/CustomiseScreen.vue"
 import FinalResults from "./components/FinalResults.vue"
@@ -29,6 +29,7 @@ import { loadTribes, tribeAt } from "./lib/tribes.js"
 import { decodeScore, decodeSeed, encodeSeed, randomCode, seededRandom, seedLink } from "./lib/seed.js"
 import { useMedia } from "./lib/media.js"
 import { pickView } from "./lib/view.js"
+import { dailyDay, dailyPath, dayLabel, fetchDaily, fetchDailyHistory, postDaily, todayUtc } from "./lib/daily.js"
 
 const COUNTDOWN = 3
 const SEPARATE_PIECE = "hfw-east"
@@ -36,9 +37,13 @@ const SEPARATE_PIECE = "hfw-east"
 const QUIET_MS = 700
 const MAP_DELAY_MS = 1200
 const SWAP_FADE_MS = 200
-const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", quick: "play", setup: "setup", customise: "setup", challenge: "challenge", game: "game", atlas: "map" }
+const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", setup: "setup", customise: "setup", challenge: "challenge", game: "game", atlas: "map", daily: "daily" }
 const FOUND = "found"
 const MAP_TAB = "atlasTab"
+const DAILY_RESULTS = "dailyResults"
+const DAILY_STARTED = "dailyStarted"
+const DAILY_KEEP = 30
+const CLOCK_TICK_MS = 30000
 const MAP_SORT = "atlasSort"
 const MAP_CLICK = "atlasClick"
 const FOCUS_METRES = 1500
@@ -94,7 +99,7 @@ const customising = ref(false)
 const phone = useMedia("(max-width: 760px)")
 const choosing = ref(false)
 const pickingAreas = ref(false)
-const quick = ref(false)
+const dailyPage = ref(false)
 const scoresPage = ref(false)
 const breakdown = ref([])
 const atlas = ref(false)
@@ -128,6 +133,12 @@ const seedError = ref("")
 const challenge = ref(readChallenge(location.search))
 const viewing = ref(null)
 const viewStats = ref(null)
+const daily = ref(null)
+const dailyResults = ref(readJson(DAILY_RESULTS) || {})
+const clockNow = ref(Date.now())
+const dailyHistory = ref(null)
+const dailyFocus = ref(null)
+const dailyCard = computed(() => daily.value ? { title: dayLabel(daily.value.day), played: Boolean(dailyResults.value[daily.value.day]) } : null)
 const atlasPicked = ref(null)
 const atlasHovered = ref(null)
 const atlasScores = ref(null)
@@ -149,7 +160,7 @@ const finalResults = ref(null)
 
 const isMenu = computed(() => phase.value === "menu")
 const isRound = computed(() => phase.value === "round")
-const homeShown = computed(() => !booting.value && isMenu.value && !challenge.value && !setup.value && !choosing.value && !atlas.value && !quick.value && !scoresPage.value && !restoring.value)
+const homeShown = computed(() => !booting.value && isMenu.value && !challenge.value && !setup.value && !choosing.value && !atlas.value && !dailyPage.value && !scoresPage.value && !restoring.value)
 const markShown = computed(() => !booting.value && (isMenu.value || isRound.value) && !restoring.value && !resuming.value && !viewing.value)
 const showsMap = computed(() => (phase.value === "result" || phase.value === "summary" || atlas.value) && !viewing.value)
 const devMode = ref(readStore("devMode") === "1")
@@ -201,9 +212,9 @@ let viewToken = 0
 let paused = null
 let introRunning = false
 let beginRound = null
-let changing = false
 let clock = null
 let atlasMarkers = []
+let clockTimer = 0
 let atlasFramed = false
 let atlasReveal = null
 let cloudsHidden = false
@@ -252,30 +263,104 @@ function screenUrl(screen) {
 
 function screenFromPath() {
   const path = location.pathname.slice(import.meta.env.BASE_URL.length).replace(/\/$/, "")
-  return Object.keys(SCREEN_PATHS).find(screen => SCREEN_PATHS[screen] === path) || "home"
+  return /^daily\/\d+$/.test(path) ? "daily" : Object.keys(SCREEN_PATHS).find(screen => SCREEN_PATHS[screen] === path) || "home"
 }
 
 function goGames() {
-  changing = false
   setGames("both")
   enter("games")
   show("games")
 }
 
-function changeQuick() {
-  changing = true
-  goTo("games")
+function saveDailyResult(day, result) {
+  const kept = Object.entries(Object.assign({}, dailyResults.value, { [day]: result })).sort(([a], [b]) => b.localeCompare(a)).slice(0, DAILY_KEEP)
+  dailyResults.value = Object.fromEntries(kept)
+  writeStore(DAILY_RESULTS, JSON.stringify(dailyResults.value))
 }
 
-async function quickStart() {
-  changing = false
-  setGames(["both", "hzd", "hfw", "custom"].includes(readStore("games")) ? readStore("games") : "both")
-  await loadPool()
-  if (choices.value.length) {
-    goTo("quick")
-  } else {
-    goGames()
+function dailyFromPath() {
+  const match = /\/daily\/(\d+)\/?$/.exec(location.pathname)
+  if (!match) {
+    return null
   }
+  const day = dailyDay(Number(match[1]))
+  if (!day) {
+    replaceScreen("daily")
+    return null
+  }
+  return { day, score: decodeScore(location.search, ROUNDS * MAX_POINTS), seed: null }
+}
+
+function openDaily(day) {
+  enter("daily", import.meta.env.BASE_URL + dailyPath(day))
+  show("daily")
+}
+
+watch(dailyFocus, focus => {
+  if (!focus || focus.seed || focus.day === todayUtc()) {
+    return
+  }
+  fetchDaily(focus.day).then(({ day, seed }) => {
+    if (dailyFocus.value !== focus) {
+      return
+    }
+    if (day === focus.day) {
+      dailyFocus.value = Object.assign({}, focus, { seed })
+    } else {
+      replaceScreen("daily")
+      dailyFocus.value = null
+    }
+  }, error => console.warn(error))
+})
+
+function loadDailyHistory() {
+  fetchDailyHistory().then(days => dailyHistory.value = days, error => console.warn(error))
+}
+
+watch(dailyPage, open => {
+  if (open) {
+    loadDaily()
+    loadDailyHistory()
+  }
+})
+
+async function loadDaily() {
+  if (daily.value && Date.now() < daily.value.next) {
+    return daily.value
+  }
+  try {
+    daily.value = await fetchDaily()
+  } catch (error) {
+    console.warn(error)
+    return null
+  }
+  const result = dailyResults.value[daily.value.day]
+  if (result) {
+    fetchDaily(daily.value.day, result.score).then(({ day, percentile, players, average, spread }) => saveDailyResult(day, Object.assign({}, result, { percentile, players, average, spread })), error => console.warn(error))
+  }
+  return daily.value
+}
+
+async function playDaily() {
+  const today = await loadDaily()
+  if (!today) {
+    return
+  }
+  const started = readJson(DAILY_STARTED) || []
+  const scored = !started.includes(today.day) && !dailyResults.value[today.day]
+  writeStore(DAILY_STARTED, JSON.stringify([today.day].concat(started.filter(day => day !== today.day)).slice(0, DAILY_KEEP)))
+  playSeed(today.seed, { daily: today.day, dailyScored: scored })
+}
+
+function submitDaily(day, score) {
+  saveDailyResult(day, { score, percentile: null, players: null, average: null, spread: null })
+  postDaily(day, score).then(({ percentile, players, average, spread }) => {
+    const result = { score, percentile, players, average, spread }
+    saveDailyResult(day, result)
+    if (summary.value?.daily?.day === day) {
+      summary.value.daily = Object.assign({}, summary.value.daily, result, { state: "scored" })
+    }
+  }, error => console.warn(error))
 }
 
 function defaultMapTab() {
@@ -568,7 +653,7 @@ function goBack() {
   } else if (setup.value) {
     goTo(phone.value && games.value === "custom" ? "areas" : "games")
   } else {
-    goTo(pickingAreas.value ? "games" : choosing.value && changing ? "quick" : "home")
+    goTo(pickingAreas.value ? "games" : "home")
   }
 }
 
@@ -615,7 +700,8 @@ function show(screen) {
   customising.value = screen === "customise"
   choosing.value = screen === "games" || screen === "areas"
   pickingAreas.value = screen === "areas"
-  quick.value = screen === "quick"
+  dailyPage.value = screen === "daily"
+  dailyFocus.value = screen === "daily" ? dailyFromPath() : null
   scoresPage.value = screen === "scores"
   atlas.value = screen === "atlas"
 }
@@ -989,6 +1075,8 @@ function gameSnapshot() {
     guess: game.guess && { x: game.guess.x, y: game.guess.y },
     time: game.time,
     spent: clockSpent(),
+    daily: game.daily,
+    dailyScored: game.dailyScored,
     rounds: game.rounds.map(({ name, game: which, x, y, z, code }) => ({ name, game: which, x, y, z, code }))
   }
 }
@@ -1019,9 +1107,9 @@ async function restoreGame(saved) {
   challenge.value = null
   setup.value = false
   choosing.value = false
-  quick.value = false
+  dailyPage.value = false
   scoresPage.value = false
-  game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(saved.rules), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, spent: saved.spent || 0 }
+  game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(saved.rules), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, spent: saved.spent || 0, daily: saved.daily || null, dailyScored: Boolean(saved.dailyScored) }
   gameRules.value = game.rules
   gameTime.value = game.time
   status.index = game.index + 1
@@ -1256,6 +1344,19 @@ function finishReveal(skipped) {
   }
 }
 
+let lockedRightPress = false
+
+function lockedPress(event) {
+  lockedRightPress = event.button === 2 && phase.value === "summary" && Boolean(summary.value) && !summary.value.settled && !finalResults.value?.$el.contains(event.target)
+}
+
+function lockedMenu(event) {
+  if (lockedRightPress) {
+    event.preventDefault()
+    lockedRightPress = false
+  }
+}
+
 function skipReveal() {
   if (game?.state === "result" && scoreReveal) {
     finishReveal(true)
@@ -1299,7 +1400,24 @@ async function showSummary(record = true) {
     writeStore(key("scoreSum"), (storedScore(key("scoreSum")) || 0) + game.total)
     refreshScores()
   }
-  summary.value = { seed: game.seed, total: game.total, max: game.rounds.length * MAX_POINTS, results: game.results.map(entry => ({ distance: distanceLabel(entry), score: entry.score })), animate: true }
+  summary.value = { seed: game.seed, total: game.total, max: game.rounds.length * MAX_POINTS, results: game.results.map(entry => ({ distance: distanceLabel(entry), score: entry.score })), animate: true, settled: false, daily: null }
+  if (game.daily) {
+    const result = dailyResults.value[game.daily]
+    const state = game.dailyScored ? "working" : result?.score === game.total ? "scored" : "replay"
+    summary.value.daily = Object.assign({ day: game.daily, title: `Daily · ${dayLabel(game.daily)}`, state, score: game.total, result: result || null }, state === "scored" ? result : {})
+    if (game.dailyScored) {
+      game.dailyScored = false
+      saveGame()
+      submitDaily(game.daily, game.total)
+    } else if (state === "replay") {
+      const shown = summary.value
+      fetchDaily(game.daily, game.total, { unsaved: true }).then(({ day, percentile, spread }) => {
+        if (summary.value === shown && day === shown.daily.day) {
+          summary.value.daily = Object.assign({}, summary.value.daily, { percentile, spread })
+        }
+      }, error => console.warn(error))
+    }
+  }
   phase.value = "summary"
   await nextTick()
   bigmap.value.fit(game.results.flatMap(entry => [entry.guess, entry.answer]).filter(Boolean), finalResults.value?.room() || {})
@@ -1388,7 +1506,7 @@ function resumeGame() {
   challenge.value = null
   setup.value = false
   choosing.value = false
-  quick.value = false
+  dailyPage.value = false
   scoresPage.value = false
   phase.value = paused.phase
   intro.value = introRunning
@@ -1399,12 +1517,12 @@ function resumeGame() {
   }
 }
 
-function begin(rounds, gameRulesValue, time = 0) {
+function begin(rounds, gameRulesValue, time = 0, { daily: day = null, dailyScored = false } = {}) {
   seedError.value = ""
   closeView()
   stopClock()
   paused = null
-  game = { rounds, index: 0, total: 0, results: [], state: "round", guess: null, rules: fullRules(gameRulesValue), games: gamesOf(fullRules(gameRulesValue)), time, spent: 0 }
+  game = { rounds, index: 0, total: 0, results: [], state: "round", guess: null, rules: fullRules(gameRulesValue), games: gamesOf(fullRules(gameRulesValue)), time, spent: 0, daily: day, dailyScored }
   rememberRecent(rounds)
   game.seed = encodeSeed(game)
   game.id = Math.random().toString(36).slice(2, 8)
@@ -1417,7 +1535,7 @@ function begin(rounds, gameRulesValue, time = 0) {
   challenge.value = null
   setup.value = false
   choosing.value = false
-  quick.value = false
+  dailyPage.value = false
   scoresPage.value = false
   gameRules.value = game.rules
   gameTime.value = game.time
@@ -1435,7 +1553,7 @@ async function newGame() {
   begin(pickRounds(choices.value).map(round => Object.assign({}, round, { code: randomCode() })), rules.value, timeLimit.value)
 }
 
-async function playSeed(input) {
+async function playSeed(input, dailyOptions = {}) {
   const seed = decodeSeed(input)
   if (!seed) {
     seedError.value = "That seed doesn't look right. Check it was copied in full."
@@ -1448,7 +1566,7 @@ async function playSeed(input) {
     seedError.value = missing.length === seed.rounds.length ? "None of this seed's photospheres are available any more." : `${missing.length} of this seed's photospheres ${missing.length === 1 ? "is" : "are"} no longer available.`
     return
   }
-  begin(seed.rounds.map(round => Object.assign({}, byName.get(round.name), { code: round.code })), seed.rules, seed.time)
+  begin(seed.rounds.map(round => Object.assign({}, byName.get(round.name), { code: round.code })), seed.rules, seed.time, dailyOptions)
 }
 
 function toggleBars() {
@@ -1476,7 +1594,7 @@ function onKey(event) {
     }
     return
   }
-  if (isMenu.value && !challenge.value && event.key === "Escape" && (setup.value || choosing.value || atlas.value || quick.value || scoresPage.value)) {
+  if (isMenu.value && !challenge.value && event.key === "Escape" && (setup.value || choosing.value || atlas.value || dailyPage.value || scoresPage.value)) {
     goBack()
     return
   }
@@ -1500,8 +1618,17 @@ function onKey(event) {
 }
 
 onMounted(async () => {
+  loadDaily()
+  clockTimer = setInterval(() => {
+    clockNow.value = Date.now()
+    if (daily.value && clockNow.value >= daily.value.next) {
+      loadDaily()
+    }
+  }, CLOCK_TICK_MS)
   window.addEventListener("keydown", onKey)
   window.addEventListener("pointerdown", skipReveal, { capture: true })
+  window.addEventListener("pointerdown", lockedPress, { capture: true })
+  window.addEventListener("contextmenu", lockedMenu, { capture: true })
   window.addEventListener("wheel", skipReveal, { capture: true, passive: true })
   window.addEventListener("popstate", onHistory)
   window.addEventListener("pagehide", saveOnLeave)
@@ -1522,13 +1649,14 @@ onMounted(async () => {
     } else if (devPick) {
       mapTab.value = "dev"
     }
-    replaceScreen(["games", "atlas"].includes(path) ? path : ["setup", "game", "challenge"].includes(path) ? "games" : "home", ["games", "atlas"].includes(path) ? screenUrl(path) + (devPick ? `?dev=${encodeURIComponent(devPick)}` : "") + location.hash : undefined)
+    replaceScreen(["games", "atlas", "daily"].includes(path) ? path : ["setup", "game", "challenge"].includes(path) ? "games" : "home", path === "daily" ? location.href : ["games", "atlas"].includes(path) ? screenUrl(path) + (devPick ? `?dev=${encodeURIComponent(devPick)}` : "") + location.hash : undefined)
   }
   setup.value = history.state.screen === "setup" || history.state.screen === "customise"
   customising.value = history.state.screen === "customise"
   choosing.value = history.state.screen === "games" || history.state.screen === "areas"
   pickingAreas.value = history.state.screen === "areas"
-  quick.value = history.state.screen === "quick"
+  dailyPage.value = history.state.screen === "daily"
+  dailyFocus.value = dailyPage.value ? dailyFromPath() : null
   scoresPage.value = history.state.screen === "scores"
   atlas.value = history.state.screen === "atlas"
   booting.value = false
@@ -1573,8 +1701,8 @@ const pageTitle = computed(() => {
   if (choosing.value) {
     return pickingAreas.value && phone.value ? "Custom Areas" : "New Game"
   }
-  if (quick.value) {
-    return "Quick Start"
+  if (dailyPage.value) {
+    return "Daily Challenge"
   }
   if (scoresPage.value) {
     return "All Scores"
@@ -1644,8 +1772,11 @@ watch(previewGame, (value, old) => {
 }, { flush: "sync" })
 
 onBeforeUnmount(() => {
+  clearInterval(clockTimer)
   window.removeEventListener("keydown", onKey)
   window.removeEventListener("pointerdown", skipReveal, { capture: true })
+  window.removeEventListener("pointerdown", lockedPress, { capture: true })
+  window.removeEventListener("contextmenu", lockedMenu, { capture: true })
   window.removeEventListener("wheel", skipReveal, { capture: true })
   window.removeEventListener("popstate", onHistory)
   window.removeEventListener("pagehide", saveOnLeave)
@@ -1669,7 +1800,7 @@ onBeforeUnmount(() => {
       <path v-else d="M1.5 2.5h13v11h-13zM1.5 5.5h13M1.5 10.5h13" />
     </svg>
   </button>
-  <div class="bigmap" :class="{ shown: showsMap, covered: intro, waiting: (atlas && !atlasReady) || mapWaiting, atlas: atlasMap }">
+  <div class="bigmap" :class="{ shown: showsMap, covered: intro, waiting: (atlas && !atlasReady) || mapWaiting, atlas: atlasMap }" :inert="phase === 'summary' && summary && !summary.settled">
     <MapView ref="bigmap" pois scale modes @tap="atlasPicked && unpickAtlas()" />
     <LoadingEmblem :key="loadingKey" class="map-loading" />
   </div>
@@ -1680,7 +1811,7 @@ onBeforeUnmount(() => {
     <ScoreReveal v-if="phase === `result` && result" ref="resultCard" :class="{ held: mapWaiting }" :key="result.key" :card="result.card" :score="result.shown" :distance="result.distance" :miss="result.miss" :last-round="result.lastRound" :docked="result.docked" :animate="result.animate" :snapped="Boolean(result.snapped)" :viewing="Boolean(viewing)" @next="next" @view="viewResult" @back="leaveView" />
   </Transition>
   <Transition name="card">
-    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :max="summary.max" :mode="gameMode" :seed="summary.seed" :animate="summary.animate" @menu="goTo('home')" @again="newGame" @view="index => { summary.animate = false; openView({ round: index }) }" />
+    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :max="summary.max" :mode="gameMode" :seed="summary.seed" :daily="summary.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; openView({ round: index }) }" />
   </Transition>
   <Transition name="card">
     <div v-if="viewing && !viewing.loading && (phase !== `result` || atlas)" class="panel viewing">
@@ -1698,11 +1829,11 @@ onBeforeUnmount(() => {
   <SlideBackdrop ref="backdrop" :active="((isMenu && !atlas) || intro) && !restoring && !booting" :timer="isMenu && !atlas && !restoring && !booting" :caption="!choosing" :dock="homeShown" />
   <AtlasScreen :visible="isMenu && atlas && !viewing" :ready="atlasReady" :found="foundRounds.length" :total="pool.length" :dev="devMode" :tab="mapTab" :list-tab="listTab" :rows="atlasRows" :picked="atlasPicked" :hovered="atlasHovered" :sort="atlasSort" :click-mode="atlasClick" @tab="setMapTab" @sort="setAtlasSort" @click-mode="setAtlasClick" @pick="pickAtlasRow" @hover="name => atlasHovered = name" @view="openView({ atlas: atlasPicked })" />
   <ChallengeScreen :visible="isMenu && Boolean(challenge) && !booting && !restoring" :ready="canPlay" :rules="challenge?.seed.rules" :games="challenge?.seed.games" :rounds="challenge?.seed.rounds.length || 0" :time="challenge?.seed.time || 0" :score="challenge?.score" :error="seedError" @play="playChallenge" />
-  <HomeScreen :visible="homeShown" :count="pool.length" :found="found.size" :ready="canPlay" :best="overall.best" :last="overall.last" :average="overall.average" @play="goGames" @quick="quickStart" @scores="goTo('scores')" @atlas="goAtlas" @fold="bottom => homeFold = bottom" />
+  <HomeScreen :visible="homeShown" :count="pool.length" :found="found.size" :ready="canPlay" :best="overall.best" :last="overall.last" :average="overall.average" :daily="dailyCard" @play="goGames" @daily="goTo('daily')" @scores="goTo('scores')" @atlas="goAtlas" @fold="bottom => homeFold = bottom" />
   <GamesScreen :visible="isMenu && !challenge && choosing && !(pickingAreas && phone)" back @back="goBack" :phone="phone" @customise="goTo('areas')" :ready="canPlay" :counts="counts" :location-counts="locationCounts" :available="choices.length" :games="games" :preview="previewGame" :lit="litAreas" :lit-tribes="litTribes" :tribe-areas="tribeAreas" :frames="tribeFrames" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" :seed="seedInput" :seed-error="seedError" @games="setGames" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" @seed="openChallenge" />
   <AreasScreen :visible="isMenu && !challenge && choosing && pickingAreas && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :location-counts="locationCounts" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" />
   <ScoresScreen :visible="isMenu && !challenge && scoresPage" back @back="goBack" :groups="breakdown" @best="viewBest" @replay="replay" />
-  <QuickScreen :visible="isMenu && !challenge && quick"back @back="goBack" :ready="canPlay" :scored="scored" :available="choices.length" :rounds="roundCount" :games="chosenGames" :mode="mode" :custom-rules="customRules" :time="timeLimit" @start="newGame" @change="changeQuick" />
+  <DailyScreen :visible="isMenu && !challenge && dailyPage" back @back="goBack" :ready="canPlay" :today="daily" :focus="dailyFocus" :results="dailyResults" :history="dailyHistory" :now="clockNow" :max="ROUNDS * MAX_POINTS" @play="playDaily" @replay="row => playSeed(row.seed, { daily: row.day })" @open="openDaily" @today="goTo('daily')" />
   <SetupScreen :visible="isMenu && !challenge && setup && !(customising && phone)" back @back="goBack" :ready="canPlay" :scored="scored" :available="choices.length" :rounds="roundCount" :games="chosenGames" :mode="mode" :custom-rules="customRules" :best="best" :last="last" :average="average" :phone="phone" :time="timeLimit" @start="newGame" @mode="setMode" @rule="setRule" @time="setTimeLimit" @customise="goTo('customise')" />
   <CustomiseScreen :visible="isMenu && !challenge && setup && customising && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :rounds="roundCount" :custom-rules="customRules" @start="newGame" @rule="setRule" />
   <RoundIntro :visible="intro" :number="status.index" :count="status.count" :progress="status.progress" :label="status.label" :tip="status.tip" :mode="gameMode" :time="gameTime" :countdown="status.countdown" :steps="COUNTDOWN" :waiting="status.waiting" :held="status.held" @begin="startHeld" />

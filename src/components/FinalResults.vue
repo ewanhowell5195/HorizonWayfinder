@@ -1,7 +1,9 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from "vue"
+import { dailyPath, dayLabel } from "../lib/daily.js"
 import { seedLink } from "../lib/seed.js"
 import { MODE_NAMES } from "../lib/rules.js"
+import DailyGraph from "./DailyGraph.vue"
 import OnceImage from "./OnceImage.vue"
 
 // frame counts and timing printed by tools/game/build_summary_art.py
@@ -33,8 +35,8 @@ function rayGradient() {
   return `conic-gradient(${stops.join(", ")})`
 }
 
-const props = defineProps({ results: Array, total: Number, max: Number, mode: String, seed: String, animate: Boolean })
-const emit = defineEmits(["menu", "again", "view"])
+const props = defineProps({ results: Array, total: Number, max: Number, mode: String, seed: String, daily: Object, animate: Boolean })
+const emit = defineEmits(["menu", "again", "view", "settled"])
 const playing = props.animate
 const shown = ref(playing ? 0 : props.total)
 const rowScores = ref(props.results.map(result => playing ? 0 : result.score))
@@ -50,7 +52,7 @@ const glow = computed(() => props.max ? shown.value / props.max * MAX_GLOW : 0)
 const rayLayers = RAY_LAYERS.map(({ spin, reverse, flicker }) => ({ background: rayGradient(), "--spin": `${spin}s`, "--direction": reverse ? "reverse" : "normal", "--flicker": `${flicker}s`, "--offset": `${-Math.random() * flicker}s` }))
 const copied = ref(false)
 const root = ref(null)
-const link = computed(() => seedLink(props.seed, props.total))
+const link = computed(() => props.daily ? `${location.origin}${import.meta.env.BASE_URL}${dailyPath(props.daily.day, props.total)}` : seedLink(props.seed, props.total))
 const modeName = computed(() => props.mode !== "normal" ? MODE_NAMES[props.mode] : "")
 let frame = 0
 const timers = []
@@ -69,7 +71,16 @@ function later(callback, ms) {
   timers.push(setTimeout(callback, ms))
 }
 
+function settleRows(count) {
+  cancelAnimationFrame(frame)
+  for (let n = 0; n < count; n++) {
+    rowScores.value[n] = props.results[n].score
+  }
+  shown.value = props.results.slice(0, count).reduce((sum, result) => sum + result.score, 0)
+}
+
 function countRow(n) {
+  settleRows(n)
   const begin = performance.now()
   const base = shown.value
   const score = props.results[n].score
@@ -94,8 +105,10 @@ function room() {
   return { inset: Math.min(root.value.offsetHeight + EXTRAS_HEIGHT, innerHeight * 0.55) + 24 }
 }
 
+
 onMounted(() => {
   if (!playing) {
+    emit("settled")
     return
   }
   props.results.forEach((_, n) => later(() => {
@@ -103,12 +116,14 @@ onMounted(() => {
     countRow(n)
   }, ROWS_START_MS + n * ROW_GAP_MS))
   later(() => {
+    settleRows(props.results.length)
     shown.value = props.total
     grown.value = true
   }, capsAt)
   later(() => {
     grown.value = false
     docked.value = true
+    emit("settled")
   }, capsAt + CAPS_BUILD_MS)
   later(() => revealed.value = true, capsAt + CAPS_BUILD_MS + DOCK_MS * 0.3)
 })
@@ -145,9 +160,14 @@ defineExpose({ room })
       </ol>
       <div class="extras collapse" :class="{ open: revealed }" :inert="!revealed">
         <div class="collapse-inner">
+          <div v-if="daily" class="daily">
+            <small class="label">{{ daily.title }}</small>
+            <p v-if="daily.state === 'replay'" class="daily-note">{{ daily.result ? `Replay, not saved · your daily score was ${daily.result.score.toLocaleString()}` : "Not saved" }}</p>
+            <DailyGraph :spread="daily.spread" :score="daily.score" :max="max" :percentile="daily.percentile" :animate="playing" :ready="revealed" />
+          </div>
           <div class="share">
-            <small class="label">Seed</small>
-            <code :title="link">{{ seed }}</code>
+            <small class="label">{{ daily ? "Daily" : "Seed" }}</small>
+            <code :title="link">{{ daily ? dayLabel(daily.day) : seed }}</code>
             <button class="secondary" type="button" @click="copy">{{ copied ? "Copied" : "Copy link" }}</button>
           </div>
           <div class="actions button-row bright">
@@ -369,6 +389,26 @@ defineExpose({ room })
 .extras {
   transition: grid-template-rows 0.45s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.4s ease;
 }
+
+.daily {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 10px 12px 12px;
+  background: rgba(242, 165, 65, 0.1);
+  border-left: 2px solid var(--accent);
+}
+
+.daily > small {
+  letter-spacing: 0.2em;
+}
+
+.daily-note {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
 
 .share {
   display: flex;

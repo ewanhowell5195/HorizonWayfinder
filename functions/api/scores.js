@@ -1,26 +1,11 @@
+import { loadAnswers } from "../../src/lib/answers.js"
 import { MAX_POINTS } from "../../src/lib/game.js"
-import { decodePosition } from "../../src/lib/position.js"
 import { MISS_METRES } from "../../src/lib/stats.js"
 
 const GAMES = ["hzd", "hfw"]
 const HEAT_GUESSES = 256
 
 let schemaReady = null
-let answers = null
-
-function loadAnswers(env, request) {
-  answers ??= env.ASSETS.fetch(new URL("/photospheres/photospheres.json", request.url)).then(response => response.json()).then(async index => {
-    const entries = Object.entries(index).flatMap(([game, list]) => Object.entries(list).map(([name, text]) => ({ name, game, text })))
-    return new Map(await Promise.all(entries.map(async ({ name, game, text }) => {
-      const [x, y] = await decodePosition(name, text)
-      return [name, { game, x, y }]
-    })))
-  }).catch(error => {
-    answers = null
-    throw error
-  })
-  return answers
-}
 
 function distance(answer, guess) {
   return guess.game === answer.game ? Math.min(Math.hypot(guess.x - answer.x, guess.y - answer.y), MISS_METRES) : MISS_METRES
