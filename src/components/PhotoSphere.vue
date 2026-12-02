@@ -61,7 +61,7 @@ defineExpose({
 </script>
 
 <template>
-  <canvas ref="canvas" class="sphere" :class="{ boxed, faded }"></canvas>
+  <canvas ref="canvas" class="sphere" :class="{ boxed, faded }" @contextmenu.prevent></canvas>
 </template>
 
 <style scoped>

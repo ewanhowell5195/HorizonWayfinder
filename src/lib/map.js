@@ -1675,8 +1675,14 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
     return (Math.min(Math.max((mask - 0.5) / 0.3, 0), 1) + Math.min(Math.max((mask - 0.2) / 0.3, 0), 1)) / 2 > SOLID_FOG_EDGE
   }
 
+  canvas.addEventListener("mousedown", event => {
+    if (event.button === 1) {
+      event.preventDefault()
+    }
+  })
+
   canvas.addEventListener("pointerdown", event => {
-    if (event.pointerType === "mouse" && event.button !== 0 && event.button !== 2) {
+    if (event.pointerType === "mouse" && event.button > 2) {
       return
     }
     flight = null
