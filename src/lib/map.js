@@ -330,6 +330,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
   let heatSites = null
   let heatShown = false
   let heatAmount = 0
+  let heatNext = null
   const regions = {}
   let cloudsTexture = null
   let cloudsFallback = null
@@ -1094,6 +1095,9 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       if (!heatShown && heatAmount === 0) {
         gl.deleteTexture(heat.texture)
         heat = null
+        if (heatNext) {
+          showHeat(heatNext.points, heatNext.sites)
+        }
       }
     }
     const ease = Math.min(1, dt * 8)
@@ -2260,6 +2264,15 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
     return { texture, x: minX, y: maxY, width: maxX - minX, height: maxY - minY }
   }
 
+  function showHeat(points, sites) {
+    heatNext = null
+    heatPoints = points
+    heatSites = sites
+    heat = heatMask(points, sites)
+    heatAmount = 0
+    heatShown = true
+  }
+
   function heatMask(points, sites) {
     const sigma = HEAT_METRES / UNIT_METRES
     const pad = sigma * 3
@@ -2399,14 +2412,18 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       needsDraw = true
     },
     setHeat(points, sites = []) {
-      heatShown = Boolean(points?.length)
-      if (heatShown) {
+      heatNext = points?.length ? { points, sites } : null
+      if (heat && heatAmount > 0) {
+        heatShown = false
+      } else {
         if (heat) {
           gl.deleteTexture(heat.texture)
+          heat = null
         }
-        heatPoints = points
-        heatSites = sites
-        heat = heatMask(points, sites)
+        heatShown = false
+        if (heatNext) {
+          showHeat(points, sites)
+        }
       }
       needsDraw = true
     },
