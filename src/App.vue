@@ -279,7 +279,7 @@ function saveDailyResult(day, result) {
 }
 
 function gameUrl({ seed, id, daily: day }) {
-  return `${screenUrl("game")}?seed=${seed}&id=${id}${day ? `&daily=${dailyNumber(day)}` : ""}`
+  return `${screenUrl("game")}?${day ? `daily=${dailyNumber(day)}` : `seed=${seed}`}&id=${id}`
 }
 
 function dailyOfGameUrl() {
@@ -685,7 +685,7 @@ function replaceScreen(screen, url = screenUrl(screen)) {
 function show(screen) {
   if (screen === "game") {
     const params = gameParams()
-    if (game && game.seed === params.seed && game.id === params.id) {
+    if (game && sameGame(game, params)) {
       resumeGame()
       return
     }
@@ -1103,13 +1103,17 @@ function saveGame() {
 
 function gameParams() {
   const params = new URLSearchParams(location.search)
-  return { seed: params.get("seed"), id: params.get("id") }
+  return { seed: params.get("seed"), id: params.get("id"), daily: dailyDay(Number(params.get("daily"))) }
 }
 
-function savedGame({ seed, id }) {
+function sameGame(entry, { seed, id, daily: day }) {
+  return entry.id === id && (seed ? entry.seed === seed : Boolean(day) && entry.daily === day)
+}
+
+function savedGame(params) {
   try {
     const saved = JSON.parse(sessionStorage.getItem(SAVED_GAME))
-    return saved && saved.seed === seed && saved.id === id ? saved : null
+    return saved && sameGame(saved, params) ? saved : null
   } catch {
     return null
   }
