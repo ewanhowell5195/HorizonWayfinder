@@ -4,7 +4,7 @@
   import { useMedia } from "../lib/media.js"
 
   const props = defineProps({ visible: Boolean, ready: Boolean, found: Number, total: Number, dev: Boolean, tab: String, listTab: String, rows: Array, picked: String, hovered: String, sort: String, clickMode: String })
-  const emit = defineEmits(["tab", "view", "sort", "clickMode", "pick", "hover"])
+  const emit = defineEmits(["tab", "sort", "clickMode", "pick", "hover"])
   const TABS = [{ id: "map", name: "Map" }, { id: "photospheres", name: "Photospheres" }]
   const SORTS = [
     { id: "newest", name: "Newest found" },
@@ -16,9 +16,7 @@
     { id: "worst", name: "Your worst guess" }
   ]
   const OWN_SORTS = ["best", "worst"]
-  const CLICK_MODES = [{ id: "open", name: "Open" }, { id: "heatmap", name: "Player guesses" }]
-  // the .collapse transition in styles.css
-  const COLLAPSE_MS = 350
+  const CLICK_MODES = [{ id: "open", name: "Open" }, { id: "heatmap", name: "Heatmap" }]
   const tabs = computed(() => props.dev ? TABS.concat({ id: "dev", name: "Dev" }) : TABS)
   const phone = useMedia("(max-width: 760px)")
   const sheetOpen = ref(true)
@@ -29,10 +27,6 @@
   const sorts = computed(() => own.value ? SORTS : SORTS.filter(option => !OWN_SORTS.includes(option.id)))
   const sortShown = computed(() => sorts.value.some(option => option.id === props.sort) ? props.sort : "guesses")
   const list = ref(null)
-  const shown = ref(null)
-  const selected = computed(() => props.rows.find(row => row.name === props.picked) || null)
-  const pickOpen = ref(false)
-  let closing = 0
 
   function distance(row) {
     if (row.best === null) {
@@ -70,23 +64,6 @@
     return `Difficulty ${row.stats.difficulty} / 10 · ${row.stats.count} ${row.stats.count === 1 ? "player" : "players"}`
   }
 
-  watch(selected, row => {
-    if (row) {
-      shown.value = row
-    }
-    if (listed.value) {
-      pickOpen.value = Boolean(row)
-    }
-  })
-
-  watch(listed, open => {
-    clearTimeout(closing)
-    if (open) {
-      pickOpen.value = Boolean(selected.value)
-    } else {
-      closing = setTimeout(() => pickOpen.value = false, COLLAPSE_MS)
-    }
-  })
 
   watch(() => props.picked, async name => {
     if (!name) {
@@ -110,7 +87,7 @@
       <div class="atlas-side collapse" :class="{ open: sideOpen }">
         <div class="collapse-inner side-inner">
           <strong v-if="listTab === 'photospheres'" class="found-count"><i class="key" aria-hidden="true"></i>{{ found }} / {{ total }} found</strong>
-          <div class="side-controls">
+          <div v-if="sorted.length" class="side-controls">
             <label class="side-sort">
               <span class="label">Sort</span>
               <select :value="sortShown" @change="emit('sort', $event.target.value)">
@@ -121,36 +98,6 @@
               <span class="label">Click to</span>
               <div class="toggle" role="radiogroup" aria-label="Clicking a photosphere">
                 <button v-for="option in CLICK_MODES" :key="option.id" type="button" role="radio" :class="{ selected: clickMode === option.id }" :aria-checked="clickMode === option.id" @click="emit('clickMode', option.id)">{{ option.name }}</button>
-              </div>
-            </div>
-          </div>
-          <div class="side-pick collapse" :class="{ open: pickOpen }">
-            <div class="collapse-inner">
-              <div v-if="shown" class="pick-info">
-                <div class="pick-head">
-                  <strong>{{ shown.area }}</strong>
-                  <span v-if="shown.tribe" class="pick-tribe">{{ shown.tribe }}</span>
-                </div>
-                <dl v-if="own">
-                  <dt>Your best guess</dt>
-                  <dd>{{ bestLabel(shown) }}</dd>
-                </dl>
-                <dl v-if="shown.stats">
-                  <dt>Players</dt>
-                  <dd>{{ shown.stats.count }}</dd>
-                  <dt>Difficulty</dt>
-                  <dd>{{ shown.stats.difficulty }} / 10</dd>
-                  <dt>Average score</dt>
-                  <dd>{{ shown.stats.average.toLocaleString("en") }}</dd>
-                  <template v-if="listTab === 'dev'">
-                    <dt>Average distance</dt>
-                    <dd>{{ formatDistance(shown.stats.distance) }}</dd>
-                  </template>
-                </dl>
-                <p v-else class="pick-none">Nobody has played this one yet.</p>
-                <div class="button-row">
-                  <button type="button" @click="emit('view')">View photosphere</button>
-                </div>
               </div>
             </div>
           </div>
@@ -306,69 +253,6 @@
     font-size: 11px;
     letter-spacing: 0.12em;
     white-space: nowrap;
-  }
-
-  .side-pick {
-    flex: none;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .side-pick:not(.open) {
-    border-bottom-color: transparent;
-  }
-
-  .pick-info {
-    display: grid;
-    gap: 8px;
-    padding: 14px 12px 12px;
-  }
-
-  .pick-info strong {
-    font-family: var(--font-condensed);
-    font-weight: 400;
-    font-size: 24px;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-
-  .pick-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .pick-tribe {
-    color: var(--muted);
-    font-size: 13px;
-    text-align: right;
-  }
-
-  .pick-info dl {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 4px 16px;
-    margin: 0;
-    font-size: 14px;
-  }
-
-  .pick-info dt {
-    color: var(--muted);
-  }
-
-  .pick-none {
-    margin: 0;
-    color: var(--muted);
-    font-size: 14px;
-  }
-
-  .pick-info dd {
-    margin: 0;
-    text-align: right;
-  }
-
-  .pick-info .button-row {
-    margin-top: 4px;
   }
 
   .side-list {
