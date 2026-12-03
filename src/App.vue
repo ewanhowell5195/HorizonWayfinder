@@ -166,9 +166,9 @@ const finalResults = ref(null)
 
 const isMenu = computed(() => phase.value === "menu")
 const isRound = computed(() => phase.value === "round")
-const homeShown = computed(() => !booting.value && isMenu.value && !challenge.value && !setup.value && !choosing.value && !atlas.value && !dailyPage.value && !scoresPage.value && !restoring.value)
+const homeShown = computed(() => !booting.value && isMenu.value && !challenge.value && !setup.value && !choosing.value && !atlas.value && !dailyPage.value && !scoresPage.value && !restoring.value && !resultsGate.value)
 const markShown = computed(() => !booting.value && (isMenu.value || isRound.value) && !restoring.value && !resuming.value && !viewing.value)
-const showsMap = computed(() => (phase.value === "result" || phase.value === "summary" || atlas.value) && !viewing.value)
+const showsMap = computed(() => (phase.value === "result" || phase.value === "summary" || atlas.value || Boolean(resultsGate.value)) && !viewing.value)
 const devMode = ref(readStore("devMode") === "1")
 const foundRounds = computed(() => pool.value.filter(round => found.value.has(round.name)))
 const atlasRounds = computed(() => listTab.value === "dev" ? pool.value : foundRounds.value)
@@ -1398,6 +1398,9 @@ async function openResults() {
     return
   }
   if (snapshot.shared) {
+    clearMarkers()
+    bigmap.value.setLines([])
+    bigmap.value.fit(null, { snap: true, game: snapshot.games === "both" ? null : snapshot.games })
     restoring.value = false
     resultsGate.value = snapshot
     return
@@ -2015,7 +2018,7 @@ onBeforeUnmount(() => {
   <div ref="menuMark" class="menu-mark" :class="{ shown: markShown, stacked: isRound && phone, over: isRound, 'out-of-view': clearView }" :style="{ translate: homeShown && markPush ? `0 ${markPush}px` : null }">
     <a class="mark" :href="homeShown ? null : '/'" :title="homeShown ? null : 'Main menu'" @click.exact="markClick"><i class="mark-emblem"></i><span class="mark-text">Horizon Wayfinder</span></a>
   </div>
-  <SlideBackdrop ref="backdrop" :active="((isMenu && !atlas) || intro) && !restoring && !booting" :timer="isMenu && !atlas && !restoring && !booting" :caption="!choosing" :dock="homeShown" />
+  <SlideBackdrop ref="backdrop" :active="((isMenu && !atlas && !resultsGate) || intro) && !restoring && !booting" :timer="isMenu && !atlas && !resultsGate && !restoring && !booting" :caption="!choosing" :dock="homeShown" />
   <AtlasScreen :visible="isMenu && atlas && !viewing" :ready="atlasReady" :found="foundRounds.length" :total="pool.length" :dev="devMode" :tab="mapTab" :list-tab="listTab" :rows="atlasRows" :picked="atlasPicked" :hovered="atlasHovered" :sort="atlasSort" :click-mode="atlasClick" @tab="setMapTab" @sort="setAtlasSort" @click-mode="setAtlasClick" @pick="pickAtlasRow" @hover="name => atlasHovered = name" @view="openView({ atlas: atlasPicked })" />
   <ChallengeScreen :visible="isMenu && Boolean(challenge) && !booting && !restoring" :ready="canPlay" :rules="challenge?.seed.rules" :games="challenge?.seed.games" :rounds="challenge?.seed.rounds.length || 0" :time="challenge?.seed.time || 0" :score="challenge?.score" :error="seedError" @play="playChallenge" />
   <HomeScreen :visible="homeShown" :count="pool.length" :found="found.size" :ready="canPlay" :best="overall.best" :last="overall.last" :average="overall.average" :daily="dailyCard" @play="goGames" @daily="goTo('daily')" @scores="goTo('scores')" @atlas="goAtlas" @fold="bottom => homeFold = bottom" />
