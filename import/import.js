@@ -26,12 +26,23 @@ const PARALLEL = 3
 const WRITE_ATTEMPTS = 6
 const DEPTH = 8
 const SECRET = "horizon-panorama"
+const MATCH_METRES = 0.05
 
 function hide(name, position) {
   const key = crypto.createHash("sha256").update(SECRET + name).digest()
   const data = Buffer.alloc(12)
   position.forEach((value, n) => data.writeFloatLE(value, n * 4))
   return data.map((value, n) => value ^ key[n]).toString("base64")
+}
+
+function reveal(name, hidden) {
+  const key = crypto.createHash("sha256").update(SECRET + name).digest()
+  const data = Buffer.from(hidden, "base64").map((value, n) => value ^ key[n])
+  return [0, 1, 2].map(n => data.readFloatLE(n * 4))
+}
+
+function samePlace(a, b) {
+  return a.every((value, n) => Math.abs(value - b[n]) < MATCH_METRES)
 }
 
 async function isFile(file) {
@@ -110,6 +121,11 @@ async function save(index) {
   }
 }
 
+function nextSecond(name) {
+  const [, year, month, day, hour, minute, second] = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/.exec(name)
+  return new Date(Date.UTC(year, month - 1, day, hour, minute, Number(second) + 1)).toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15)
+}
+
 async function captures() {
   const found = []
   for (const [folder, game] of SOURCES) {
@@ -150,14 +166,21 @@ async function importAll() {
   await fs.promises.mkdir(INBOX, { recursive: true })
   await fs.promises.mkdir(OUT, { recursive: true })
   const index = await readIndex()
+  const owners = new Map()
+  for (const [game, spheres] of Object.entries(index)) {
+    for (const name of Object.keys(spheres)) {
+      if (owners.has(name)) {
+        throw new Error(`${name} is in both ${owners.get(name)} and ${game}, remove one of them from photospheres.json`)
+      }
+      owners.set(name, game)
+    }
+  }
   const removed = new Set(await readJson(REMOVED, []))
+  const claimed = new Map()
   const jobs = []
   let imported = 0
   for (const { file, game: defaultGame } of await captures()) {
-    const name = path.basename(file, ".json")
-    if (removed.has(name)) {
-      continue
-    }
+    const original = path.basename(file, ".json")
     const info = JSON.parse(await fs.promises.readFile(file, "utf8"))
     const game = info.game || defaultGame
     let source = null
@@ -168,21 +191,31 @@ async function importAll() {
       }
     }
     if (!source || !info.complete || !info.position) {
-      console.log(`${name}: skipped, no image or an incomplete capture`)
+      if (!removed.has(original)) {
+        console.log(`${original}: skipped, no image or an incomplete capture`)
+      }
       continue
+    }
+    const position = info.position.map(value => Math.round(value * 100) / 100)
+    const stored = name => index[game]?.[name] && samePlace(reveal(name, index[game][name]), position)
+    const queued = name => claimed.get(name)?.game === game && samePlace(claimed.get(name).position, position)
+    let name = original
+    while (!removed.has(name) && !stored(name) && !queued(name) && (owners.has(name) || claimed.has(name))) {
+      name = nextSecond(name)
     }
     const target = path.join(OUT, `${name}.avif`)
-    if (await isFile(target) && index[game]?.[name]) {
+    if (removed.has(name) || claimed.has(name) || stored(name) && await isFile(target)) {
       continue
     }
-    jobs.push({ name, game, source, target, position: info.position })
+    claimed.set(name, { game, position })
+    jobs.push({ name, original, game, source, target, hidden: stored(name) ? index[game][name] : hide(name, position) })
   }
   if (jobs.length) {
     await buildEncoder()
   }
   let saving = Promise.resolve()
   const latest = []
-  await pool(jobs, PARALLEL, async ({ name, game, source, target, position }) => {
+  await pool(jobs, PARALLEL, async ({ name, original, game, source, target, hidden }) => {
     try {
       await convert(source, target)
     } catch (error) {
@@ -191,13 +224,13 @@ async function importAll() {
       return
     }
     index[game] ??= {}
-    index[game][name] = hide(name, position.map(value => Math.round(value * 100) / 100))
+    index[game][name] = hidden
     latest.push(name)
     saving = saving.then(() => save(index)).then(() => fs.promises.writeFile(LATEST, `${JSON.stringify(latest.slice().sort(), null, 2)}\n`))
     await saving
     imported++
     const megabytes = async file => ((await fs.promises.stat(file)).size / 1024 ** 2).toFixed(1)
-    console.log(`${name}: ${await megabytes(source)} MB -> ${await megabytes(target)} MB`)
+    console.log(`${name}: ${await megabytes(source)} MB -> ${await megabytes(target)} MB${name === original ? "" : `, renamed from ${original}, which was taken`}`)
   })
   await save(index)
   console.log(`${imported} imported`)
