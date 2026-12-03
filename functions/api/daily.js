@@ -49,7 +49,7 @@ async function pickSeed(env, request, day) {
   const all = Array.from(answers, ([name, answer]) => Object.assign({ name }, answer)).sort((a, b) => a.name.localeCompare(b.name))
   const fresh = all.filter(round => !used.has(round.name))
   const left = fresh.length >= ROUNDS ? fresh : all
-  const random = seededRandom(dayNumber(day))
+  const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32
   const picked = []
   while (picked.length < ROUNDS && left.length) {
     const weights = left.map(round => spreadWeight(round, picked))
