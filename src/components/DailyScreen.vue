@@ -98,7 +98,7 @@
           <span role="cell" class="mine">{{ score(row.result?.score) }}</span>
           <span role="cell">{{ percent(row.result?.percentile) }}</span>
           <span role="cell">{{ score(row.average ?? row.result?.average) }}</span>
-          <span role="cell" class="play"><button class="text-button" type="button" :disabled="!ready" :title="`Play the ${dayLabel(row.day)} daily, not saved`" @click="emit('replay', row)">{{ playLabel(row.day, row.result) }}<ArrowIcon /></button></span>
+          <span role="cell" class="play"><button v-if="finished.includes(row.day)" class="text-button" type="button" :disabled="!ready" :title="`See your results for the ${dayLabel(row.day)} daily`" @click="emit('results', row.day)">Results<ArrowIcon /></button><button class="text-button" type="button" :disabled="!ready" :title="`Play the ${dayLabel(row.day)} daily, not saved`" @click="emit('replay', row)">{{ playLabel(row.day, row.result) }}<ArrowIcon /></button></span>
         </div>
       </div>
     </section>
@@ -259,6 +259,12 @@
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+
+  .row > .play {
+    display: flex;
+    justify-content: flex-end;
+    gap: 18px;
   }
 
   .play button {
