@@ -13,6 +13,7 @@ const PAST_PLAYERS = 30
 const SAMPLES = 2000
 const BINS = 25
 const HISTORY_DAYS = 60
+const TIME_LIMIT = 180
 
 let schemaReady = null
 
@@ -57,16 +58,20 @@ async function pickSeed(env, request, day) {
     picked.push(choice)
     left.splice(left.indexOf(choice), 1)
   }
-  return encodeSeed({ rules: MODE_RULES.normal, time: 0, rounds: picked.map(round => ({ name: round.name, code: Math.floor(random() * VIEW_CODES) })) })
+  return encodeSeed({ rules: MODE_RULES.normal, time: TIME_LIMIT, rounds: picked.map(round => ({ name: round.name, code: Math.floor(random() * VIEW_CODES) })) })
+}
+
+function timed(seed) {
+  return encodeSeed(Object.assign(decodeSeed(seed), { time: TIME_LIMIT }))
 }
 
 async function dailySeed(env, request, day) {
   const stored = await env.DB.prepare("SELECT seed FROM daily WHERE day = ?").bind(day).first()
   if (stored) {
-    return stored.seed
+    return timed(stored.seed)
   }
   await env.DB.prepare("INSERT OR IGNORE INTO daily (day, seed) VALUES (?, ?)").bind(day, await pickSeed(env, request, day)).run()
-  return (await env.DB.prepare("SELECT seed FROM daily WHERE day = ?").bind(day).first()).seed
+  return timed((await env.DB.prepare("SELECT seed FROM daily WHERE day = ?").bind(day).first()).seed)
 }
 
 async function pastScores(db, names) {
@@ -128,12 +133,12 @@ export async function onRequestGet({ env, request }) {
   const next = Date.parse(`${dayOf(now)}T00:00:00Z`) + DAY_MS
   if (params.has("history")) {
     const { results } = await env.DB.prepare("SELECT daily.day, daily.seed, COUNT(daily_scores.id) AS players, ROUND(AVG(daily_scores.score)) AS average FROM daily LEFT JOIN daily_scores ON daily_scores.day = daily.day WHERE daily.day < ? GROUP BY daily.day ORDER BY daily.day DESC LIMIT ?").bind(dayOf(now), HISTORY_DAYS).all()
-    return Response.json({ days: results }, { headers: { "Cache-Control": "no-store" } })
+    return Response.json({ days: results.map(row => Object.assign({}, row, { seed: timed(row.seed) })) }, { headers: { "Cache-Control": "no-store" } })
   }
   const asked = params.get("day")
   const stored = !validDay(asked, now) && /^\d{4}-\d{2}-\d{2}$/.test(asked ?? "") && asked < dayOf(now) ? await env.DB.prepare("SELECT seed FROM daily WHERE day = ?").bind(asked).first() : null
   const day = validDay(asked, now) || stored ? asked : dayOf(now)
-  const seed = stored?.seed ?? await dailySeed(env, request, day)
+  const seed = stored ? timed(stored.seed) : await dailySeed(env, request, day)
   const score = Number(params.get("score"))
   if (params.has("score") && Number.isInteger(score) && score >= 0 && score <= ROUNDS * MAX_POINTS) {
     return Response.json(Object.assign({ day, seed, next }, await standing(env, day, seed, score, !params.has("unsaved"))), { headers: { "Cache-Control": "no-store" } })

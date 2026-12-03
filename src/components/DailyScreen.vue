@@ -1,6 +1,8 @@
 <script setup>
   import { computed, ref, watch } from "vue"
   import { dayLabel, untilLabel } from "../lib/daily.js"
+  import { timeLabel } from "../lib/rules.js"
+  import { decodeSeed } from "../lib/seed.js"
   import ArrowIcon from "./ArrowIcon.vue"
   import DailyGraph from "./DailyGraph.vue"
   import MenuScreen from "./MenuScreen.vue"
@@ -12,6 +14,11 @@
   const day = computed(() => shown.value?.day ?? props.today?.day ?? null)
   const result = computed(() => day.value ? props.results[day.value] : null)
   const target = computed(() => props.focus?.day === day.value ? props.focus.score : null)
+  const limit = computed(() => {
+    const seed = (shown.value ?? props.today)?.seed
+    return seed ? decodeSeed(seed)?.time ?? null : null
+  })
+  const roundsLabel = computed(() => limit.value === null ? "5 rounds" : limit.value ? `5 rounds, ${timeLabel(limit.value)} each` : "5 rounds, no time limit")
   const until = computed(() => props.today ? untilLabel(props.today.next - props.now) : "")
   const past = computed(() => (props.history || []).map(row => Object.assign({ result: props.results[row.day] || null }, row)))
   const yours = computed(() => past.value.filter(row => row.result))
@@ -53,7 +60,7 @@
         <div v-else class="item">
           <small class="label">Mode</small>
           <strong class="caps">Normal</strong>
-          <span>5 rounds, no time limit</span>
+          <span>{{ roundsLabel }}</span>
         </div>
         <div v-if="Number.isInteger(target)" class="item target">
           <small class="label">Score to beat</small>
