@@ -913,14 +913,19 @@ function clearMarkers() {
 
 async function loadPool() {
   try {
-    const response = await fetch("/photospheres/photospheres.json", { cache: "no-store" })
-    if (response.ok) {
-      world ??= await (await fetch("/map/world.json")).json()
-      viewRanges = await (await fetch("/photospheres/views.json", { cache: "no-store" })).json()
-      tribeMaps ??= await loadTribes().catch(error => {
+    const [response, worldData, views, tribes] = await Promise.all([
+      fetch("/photospheres/photospheres.json", { cache: "no-store" }),
+      world ?? fetch("/map/world.json").then(response => response.json()),
+      fetch("/photospheres/views.json", { cache: "no-store" }).then(response => response.json()),
+      tribeMaps ?? loadTribes().catch(error => {
         console.warn(error)
         return {}
       })
+    ])
+    if (response.ok) {
+      world ??= worldData
+      viewRanges = views
+      tribeMaps ??= tribes
       tribeAreas.value = Object.fromEntries(Object.entries(tribeMaps).map(([key, map]) => [key, map.info.areas || {}]))
       tribeFrames.value = Object.fromEntries(Object.entries(tribeMaps).map(([key, map]) => [key, map.info.frame]))
       const entries = Object.entries(await response.json()).flatMap(([game, spheres]) => Object.entries(spheres).map(([name, text]) => ({ name, game, text })))
@@ -2017,17 +2022,18 @@ onMounted(async () => {
   if (sharedView) {
     openView({ atlas: sharedView })
   }
+  const firstSlide = !previewGame.value && !resumable && !resultsLink ? backdrop.value.next() : backdrop.value.ready
   if (!previewGame.value && !resumable && !resultsLink) {
-    backdrop.value.next()
     backdrop.value.cycle(true)
   }
-  backdrop.value.preload(3)
+  firstSlide.then(() => backdrop.value.preload(3), error => console.warn(error))
   await backdrop.value.ready.catch(error => console.warn(error))
   if (resumable) {
     restoreGame(resumable)
   } else if (resultsLink) {
     openResults()
   }
+  await firstSlide.catch(() => {})
   await wait(MAP_DELAY_MS)
   loadMaps()
 })

@@ -9,9 +9,12 @@ const emit = defineEmits(["play", "privacy"])
 // the play area masks in public/map at the fog edge's midpoint, both games together
 const MAP_KM2 = 45
 const TRIBE_COUNT = TRIBES.filter(tribe => tribe.tribe && tribe.tribe !== "neutral").length
+const about = ref(null)
 const vista = ref(null)
 const guesses = ref(null)
+const near = ref(new Set())
 let observer = null
+let nearObserver = null
 
 function loadNumbers() {
   loadScores().then(scores => {
@@ -27,9 +30,19 @@ onMounted(() => {
     }
   })
   observer.observe(vista.value)
+  nearObserver = new IntersectionObserver(entries => {
+    for (const entry of entries.filter(entry => entry.isIntersecting)) {
+      nearObserver.unobserve(entry.target)
+      near.value.add(entry.target.dataset.image)
+    }
+  }, { root: about.value.closest(".screen"), rootMargin: "100000px 0px 50% 0px" })
+  about.value.querySelectorAll("[data-image]").forEach(section => nearObserver.observe(section))
 })
 
-onBeforeUnmount(() => observer?.disconnect())
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  nearObserver?.disconnect()
+})
 
 const SHOTS = [
   { image: "round", title: "Look around", text: "Every photosphere is a full 360 degree view taken in the game. Drag to turn and scroll to zoom in on the details: a landmark on the horizon, the buildings, the plants underfoot.", alt: "A Horizon Wayfinder round, looking around a photosphere of a forest" },
@@ -40,22 +53,22 @@ const SHOTS = [
 </script>
 
 <template>
-  <div class="about">
+  <div ref="about" class="about">
     <section class="intro">
       <p class="eyebrow">About</p>
       <h2 class="about-title"><span>Guess where</span><span class="outline">in Horizon</span></h2>
       <p class="lede">Horizon Wayfinder is a location guessing game for Horizon Zero Dawn and Horizon Forbidden West. Each round drops you somewhere in the world as a photosphere. Look around, work out where you are, and pin it on the map. The closer you get, the more you score.</p>
     </section>
-    <section v-for="(shot, n) in SHOTS" :key="shot.image" class="shot" :class="{ flipped: n % 2 }">
-      <img :src="`/about/${shot.image}.avif`" :alt="shot.alt" width="1600" height="900" loading="lazy" decoding="async">
+    <section v-for="(shot, n) in SHOTS" :key="shot.image" class="shot" :class="{ flipped: n % 2 }" :data-image="shot.image">
+      <img :src="near.has(shot.image) ? `/about/${shot.image}.avif` : undefined" :alt="shot.alt" width="1600" height="900" loading="lazy" decoding="async">
       <div>
         <em>{{ String(n + 1).padStart(2, "0") }}</em>
         <h3>{{ shot.title }}</h3>
         <p>{{ shot.text }}</p>
       </div>
     </section>
-    <section ref="vista" class="vista">
-      <img src="/backgrounds/2561580_20241111232818.avif" alt="Sunlight through a birch forest in Horizon Forbidden West" width="1920" height="1080" loading="lazy" decoding="async">
+    <section ref="vista" class="vista" data-image="vista">
+      <img :src="near.has('vista') ? '/backgrounds/2561580_20241111232818.avif' : undefined" alt="Sunlight through a birch forest in Horizon Forbidden West" width="1920" height="1080" loading="lazy" decoding="async">
       <div class="vista-content">
         <p class="eyebrow">Your turn</p>
         <h2 class="about-title"><span>Are you ready</span><span class="outline">to play?</span></h2>

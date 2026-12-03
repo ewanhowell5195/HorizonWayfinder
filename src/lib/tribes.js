@@ -5,16 +5,15 @@ const SEARCH_PIXELS = 4
 
 export async function loadTribes() {
   const data = await (await fetch("/map/tribes/tribes.json")).json()
-  const maps = {}
-  for (const [game, info] of Object.entries(data)) {
+  return Object.fromEntries(await Promise.all(Object.entries(data).map(async ([game, info]) => {
     const bitmap = await createImageBitmap(await (await fetch(`/map/tribes/${game}.webp`)).blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" })
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
     const context = canvas.getContext("2d", { willReadFrequently: true })
     context.drawImage(bitmap, 0, 0)
-    maps[game] = { info, width: bitmap.width, height: bitmap.height, pixels: context.getImageData(0, 0, bitmap.width, bitmap.height).data }
+    const map = { info, width: bitmap.width, height: bitmap.height, pixels: context.getImageData(0, 0, bitmap.width, bitmap.height).data }
     bitmap.close()
-  }
-  return maps
+    return [game, map]
+  })))
 }
 
 export function tribeAt(maps, world, game, x, y) {

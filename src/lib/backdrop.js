@@ -136,9 +136,16 @@ export async function createBackdrop(canvas, { onSlide, onFog, fogTop, fogRight 
     return createImageBitmap(await response.blob(), options)
   }
 
-  const entries = Object.entries(await (await fetch("/backgrounds/backgrounds.json")).json()).flatMap(([game, files]) => files.map(file => ({ file, game })))
-  const hatchImage = await bitmap("/map/hatch.webp", { colorSpaceConversion: "none" }).catch(() => null)
+  let hatchImage = null
   let hatch = hatchTexture()
+  const hatchReady = bitmap("/map/hatch.webp", { colorSpaceConversion: "none" }).then(image => {
+    hatchImage = image
+    if (!contextLost) {
+      gl.deleteTexture(hatch)
+      hatch = hatchTexture()
+    }
+  }, error => console.warn(error))
+  const entries = Object.entries(await (await fetch("/backgrounds/backgrounds.json")).json()).flatMap(([game, files]) => files.map(file => ({ file, game })))
   let blank = blankTexture()
   const cache = new Map()
   const phase = Math.random() * Math.PI * 2
@@ -190,12 +197,16 @@ export async function createBackdrop(canvas, { onSlide, onFog, fogTop, fogRight 
     }
   })
 
+  function shuffle() {
+    order = source.slice().sort(() => Math.random() - 0.5)
+    if (current && order[0] === current && order.length > 1) {
+      order.push(order.shift())
+    }
+  }
+
   function nextEntry() {
     if (!order.length) {
-      order = source.slice().sort(() => Math.random() - 0.5)
-      if (current && order[0] === current && order.length > 1) {
-        order.push(order.shift())
-      }
+      shuffle()
     }
     return order.shift()
   }
@@ -234,7 +245,7 @@ export async function createBackdrop(canvas, { onSlide, onFog, fogTop, fogRight 
   async function show(entry, instant = false) {
     const mine = ++token
     current = entry
-    const slide = await load(entry)
+    const [slide] = await Promise.all([load(entry), hatchReady])
     if (mine !== token) {
       return
     }
@@ -366,7 +377,10 @@ export async function createBackdrop(canvas, { onSlide, onFog, fogTop, fogRight 
       active = on
     },
     preload(count) {
-      entries.slice().sort(() => Math.random() - 0.5).slice(0, count).forEach(load)
+      if (!order.length) {
+        shuffle()
+      }
+      order.slice(0, count).forEach(load)
     }
   }
 }
