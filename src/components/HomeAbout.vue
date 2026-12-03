@@ -6,8 +6,9 @@ import { TRIBES } from "../lib/rules.js"
 import { loadScores } from "../lib/stats.js"
 import ArrowIcon from "./ArrowIcon.vue"
 import DailyGraph from "./DailyGraph.vue"
+import HomeSphere from "./HomeSphere.vue"
 
-const props = defineProps({ count: Number, ready: Boolean, daily: Object, now: Number })
+const props = defineProps({ visible: Boolean, count: Number, ready: Boolean, daily: Object, now: Number })
 const emit = defineEmits(["play", "privacy", "daily", "play-daily", "daily-results"])
 const DAILY_MAX = ROUNDS * MAX_POINTS
 const result = computed(() => props.daily?.result ?? null)
@@ -81,6 +82,7 @@ const SHOTS = [
         <p>{{ shot.text }}</p>
       </div>
     </section>
+    <HomeSphere class="sphere" :active="visible" />
     <section class="daily">
       <div class="daily-text">
         <p class="eyebrow">{{ daily ? daily.title : "Every day" }}</p>
@@ -295,6 +297,10 @@ h3 {
   mask-repeat: repeat-x, no-repeat, repeat-x;
 }
 
+.sphere {
+  margin: calc(var(--edge) * -0.4) -56px;
+}
+
 .vista img {
   position: fixed;
   inset: 0;
@@ -428,6 +434,10 @@ h3 {
 
   .shot, .shot.flipped, .daily, .points {
     grid-template-columns: 1fr;
+  }
+
+  .sphere {
+    margin: calc(var(--edge) * -0.4) -20px;
   }
 
   .vista {

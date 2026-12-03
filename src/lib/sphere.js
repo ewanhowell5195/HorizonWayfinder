@@ -6,6 +6,8 @@ const SPIN_DECAY = 4
 const SPIN_MAX = 6
 const SPIN_STOP = 0.01
 const SPIN_HOLD_MS = 80
+const DRIFT_PAUSE_S = 1.5
+const DRIFT_EASE_S = 2
 const LOW_MEMORY_SIZE = 4096
 const REVEAL_SECONDS = 1.2
 const HATCH_SCREEN_PX = 600
@@ -56,7 +58,7 @@ const fragmentSource = `#version 300 es
     }
   }`
 
-export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 2 - 0.001 } = {}) {
+export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 2 - 0.001, pageScroll = false } = {}) {
   const gl = canvas.getContext("webgl2", { antialias: false })
   const teardown = new AbortController()
   let destroyed = false
@@ -79,6 +81,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
   let framed = false
   let base = { yaw: 0, pitch: 0 }
   let spin = { yaw: 0, pitch: 0 }
+  let drift = 0
   let lastMove = 0
   let lastFrame = performance.now()
   let generation = 0
@@ -162,6 +165,18 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     }
     texture = upload(bitmap)
     needsDraw = true
+  }
+
+  function replace(next) {
+    if (texture) {
+      gl.deleteTexture(texture)
+    }
+    const source = sources.get(next)
+    shownUrl = source?.url ?? null
+    texture = source && source.generation !== generation ? null : next
+    if (!texture && shownUrl) {
+      reload(shownUrl)
+    }
   }
 
   async function fitToTexture(source) {
@@ -275,6 +290,11 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
       look(spin.yaw * dt, spin.pitch * dt)
       const decay = Math.exp(-dt * SPIN_DECAY)
       spin = Math.hypot(spin.yaw, spin.pitch) * decay < SPIN_STOP ? { yaw: 0, pitch: 0 } : { yaw: spin.yaw * decay, pitch: spin.pitch * decay }
+    } else if (drift && !pointers.size) {
+      const speed = drift * Math.min(Math.max((now - lastMove) / 1000 - DRIFT_PAUSE_S, 0) / DRIFT_EASE_S, 1)
+      if (speed) {
+        look(speed * dt, 0)
+      }
     }
     resize()
     const frame = layout()
@@ -409,6 +429,9 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
   canvas.addEventListener("pointercancel", endPointer)
 
   canvas.addEventListener("wheel", event => {
+    if (pageScroll && !controls.zoom) {
+      return
+    }
     event.preventDefault()
     if (controls.zoom) {
       zoom(Math.exp(event.deltaY * 0.001))
@@ -447,31 +470,30 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     },
     decode,
     upload,
-    present(next, yaw, pitch = 0) {
-      if (texture) {
-        gl.deleteTexture(texture)
-      }
-      const source = sources.get(next)
-      shownUrl = source?.url ?? null
-      texture = source && source.generation !== generation ? null : next
-      if (!texture && shownUrl) {
-        reload(shownUrl)
-      }
+    present(next, yaw, pitch = 0, { instant = false } = {}) {
+      replace(next)
       view.yaw = yaw
       view.pitch = pitch
       view.fov = 75
       base = { yaw, pitch }
       spin = { yaw: 0, pitch: 0 }
-      revealStart = performance.now()
+      revealStart = instant ? -Infinity : performance.now()
       needsDraw = true
       revealed?.()
       return new Promise(resolve => revealed = resolve)
+    },
+    swap(next) {
+      replace(next)
+      needsDraw = true
     },
     discard(unused) {
       gl.deleteTexture(unused)
     },
     setActive(value) {
       active = value
+    },
+    setDrift(speed) {
+      drift = speed
     },
     setControls({ pan, zoom: zooming }) {
       controls = { pan, zoom: zooming }

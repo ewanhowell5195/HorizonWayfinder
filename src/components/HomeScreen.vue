@@ -49,7 +49,7 @@ function play() {
       <div id="home-credit"></div>
     </template>
     <template #after>
-      <HomeAbout :count="count" :ready="ready" :daily="daily" :now="now" @play="play" @privacy="emit('privacy')" @daily="emit('daily')" @play-daily="emit('play-daily')" @daily-results="emit('daily-results')" />
+      <HomeAbout :visible="visible" :count="count" :ready="ready" :daily="daily" :now="now" @play="play" @privacy="emit('privacy')" @daily="emit('daily')" @play-daily="emit('play-daily')" @daily-results="emit('daily-results')" />
     </template>
   </MenuScreen>
 </template>
