@@ -17,6 +17,7 @@ import GamesScreen from "./components/GamesScreen.vue"
 import AreasScreen from "./components/AreasScreen.vue"
 import SetupScreen from "./components/SetupScreen.vue"
 import ScoresScreen from "./components/ScoresScreen.vue"
+import PrivacyScreen from "./components/PrivacyScreen.vue"
 import CustomiseScreen from "./components/CustomiseScreen.vue"
 import FinalResults from "./components/FinalResults.vue"
 import ResultsGate from "./components/ResultsGate.vue"
@@ -40,7 +41,7 @@ const SEPARATE_PIECE = "hfw-east"
 const QUIET_MS = 700
 const MAP_DELAY_MS = 1200
 const SWAP_FADE_MS = 200
-const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", setup: "setup", customise: "setup", challenge: "challenge", game: "game", atlas: "map", daily: "daily", results: "results" }
+const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", setup: "setup", customise: "setup", challenge: "challenge", game: "game", atlas: "map", daily: "daily", results: "results", privacy: "privacy" }
 const FOUND = "found"
 const MAP_TAB = "atlasTab"
 const DAILY_RESULTS = "dailyResults"
@@ -107,6 +108,7 @@ const choosing = ref(false)
 const pickingAreas = ref(false)
 const dailyPage = ref(false)
 const scoresPage = ref(false)
+const privacyPage = ref(false)
 const breakdown = ref([])
 const atlas = ref(false)
 const found = ref(new Set(readJson(FOUND) || []))
@@ -173,7 +175,7 @@ const finalResults = ref(null)
 
 const isMenu = computed(() => phase.value === "menu")
 const isRound = computed(() => phase.value === "round")
-const homeShown = computed(() => !booting.value && isMenu.value && !challenge.value && !setup.value && !choosing.value && !atlas.value && !dailyPage.value && !scoresPage.value && !restoring.value && !resultsGate.value)
+const homeShown = computed(() => !booting.value && isMenu.value && !challenge.value && !setup.value && !choosing.value && !atlas.value && !dailyPage.value && !scoresPage.value && !privacyPage.value && !restoring.value && !resultsGate.value)
 const markShown = computed(() => !booting.value && (isMenu.value || isRound.value) && !restoring.value && !resuming.value && !viewing.value)
 const showsMap = computed(() => (phase.value === "result" || phase.value === "summary" || atlas.value || Boolean(resultsGate.value)) && !viewing.value)
 const devMode = ref(readStore("devMode") === "1")
@@ -761,6 +763,7 @@ function show(screen) {
   dailyPage.value = screen === "daily"
   dailyFocus.value = screen === "daily" ? dailyFromPath() : null
   scoresPage.value = screen === "scores"
+  privacyPage.value = screen === "privacy"
   atlas.value = screen === "atlas"
 }
 
@@ -1230,6 +1233,7 @@ async function restoreGame(saved, { smooth = false } = {}) {
   choosing.value = false
   dailyPage.value = false
   scoresPage.value = false
+  privacyPage.value = false
   focusedRound.value = null
   resultsCollapsed.value = false
   game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(saved.rules), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, spent: saved.spent || 0, daily: saved.daily || null, dailyScored: Boolean(saved.dailyScored), shared: Boolean(saved.shared) }
@@ -1455,6 +1459,7 @@ async function openResults() {
   choosing.value = false
   dailyPage.value = false
   scoresPage.value = false
+  privacyPage.value = false
   atlas.value = false
   restoring.value = true
   let snapshot = null
@@ -1830,6 +1835,7 @@ function resumeGame() {
   choosing.value = false
   dailyPage.value = false
   scoresPage.value = false
+  privacyPage.value = false
   phase.value = paused.phase
   intro.value = introRunning
   paused = null
@@ -1860,6 +1866,7 @@ function begin(rounds, gameRulesValue, time = 0, { daily: day = null, dailyScore
   choosing.value = false
   dailyPage.value = false
   scoresPage.value = false
+  privacyPage.value = false
   gameRules.value = game.rules
   gameTime.value = game.time
   saveGame()
@@ -1921,7 +1928,7 @@ function onKey(event) {
     focusRound(focusedRound.value)
     return
   }
-  if (isMenu.value && !challenge.value && event.key === "Escape" && (setup.value || choosing.value || atlas.value || dailyPage.value || scoresPage.value)) {
+  if (isMenu.value && !challenge.value && event.key === "Escape" && (setup.value || choosing.value || atlas.value || dailyPage.value || scoresPage.value || privacyPage.value)) {
     goBack()
     return
   }
@@ -1994,7 +2001,7 @@ onMounted(async () => {
     } else if (devPick) {
       mapTab.value = "dev"
     }
-    replaceScreen(["games", "atlas", "daily"].includes(path) ? path : ["setup", "game", "challenge"].includes(path) ? "games" : "home", path === "daily" ? location.href : ["games", "atlas"].includes(path) ? screenUrl(path) + (devPick ? `?dev=${encodeURIComponent(devPick)}` : "") + location.hash : undefined)
+    replaceScreen(["games", "atlas", "daily", "privacy"].includes(path) ? path : ["setup", "game", "challenge"].includes(path) ? "games" : "home", path === "daily" ? location.href : ["games", "atlas"].includes(path) ? screenUrl(path) + (devPick ? `?dev=${encodeURIComponent(devPick)}` : "") + location.hash : undefined)
   }
   setup.value = history.state.screen === "setup" || history.state.screen === "customise"
   customising.value = history.state.screen === "customise"
@@ -2003,6 +2010,7 @@ onMounted(async () => {
   dailyPage.value = history.state.screen === "daily"
   dailyFocus.value = dailyPage.value ? dailyFromPath() : null
   scoresPage.value = history.state.screen === "scores"
+  privacyPage.value = history.state.screen === "privacy"
   atlas.value = history.state.screen === "atlas"
   booting.value = false
   poolLoading = loadPool()
@@ -2053,6 +2061,9 @@ const pageTitle = computed(() => {
   }
   if (scoresPage.value) {
     return "All Scores"
+  }
+  if (privacyPage.value) {
+    return "Privacy Policy"
   }
   return null
 })
@@ -2179,10 +2190,11 @@ onBeforeUnmount(() => {
   <SlideBackdrop ref="backdrop" :active="((isMenu && !atlas && !resultsGate) || intro) && !restoring && !booting" :timer="isMenu && !atlas && !resultsGate && !restoring && !booting" :caption="!choosing" :dock="homeShown" />
   <AtlasScreen :visible="isMenu && atlas && !viewing" :ready="atlasReady" :found="foundRounds.length" :total="pool.length" :dev="devMode" :tab="mapTab" :list-tab="listTab" :rows="atlasRows" :picked="atlasPicked" :hovered="atlasHovered" :sort="atlasSort" :click-mode="atlasClick" @tab="setMapTab" @sort="setAtlasSort" @click-mode="setAtlasClick" @pick="pickAtlasRow" @hover="name => atlasHovered = name" @view="openView({ atlas: atlasPicked })" />
   <ChallengeScreen :visible="isMenu && Boolean(challenge) && !booting && !restoring" :ready="canPlay" :rules="challenge?.seed.rules" :games="challenge?.seed.games" :rounds="challenge?.seed.rounds.length || 0" :time="challenge?.seed.time || 0" :score="challenge?.score" :error="seedError" @play="playChallenge" />
-  <HomeScreen :visible="homeShown" :count="pool.length" :found="found.size" :ready="canPlay" :best="overall.best" :last="overall.last" :average="overall.average" :daily="dailyCard" @play="goGames" @daily="goTo('daily')" @scores="goTo('scores')" @atlas="goAtlas" @fold="bottom => homeFold = bottom" />
+  <HomeScreen :visible="homeShown" :count="pool.length" :found="found.size" :ready="canPlay" :best="overall.best" :last="overall.last" :average="overall.average" :daily="dailyCard" @play="goGames" @daily="goTo('daily')" @scores="goTo('scores')" @privacy="goTo('privacy')" @atlas="goAtlas" @fold="bottom => homeFold = bottom" />
   <GamesScreen :visible="isMenu && !challenge && choosing && !(pickingAreas && phone)" back @back="goBack" :phone="phone" @customise="goTo('areas')" :ready="canPlay" :counts="counts" :location-counts="locationCounts" :available="choices.length" :games="games" :preview="previewGame" :lit="litAreas" :lit-tribes="litTribes" :tribe-areas="tribeAreas" :frames="tribeFrames" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" :seed="seedInput" :seed-error="seedError" @games="setGames" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" @seed="openChallenge" />
   <AreasScreen :visible="isMenu && !challenge && choosing && pickingAreas && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :location-counts="locationCounts" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" />
   <ScoresScreen :visible="isMenu && !challenge && scoresPage" back @back="goBack" :groups="breakdown" @best="viewBest" @replay="replay" />
+  <PrivacyScreen :visible="isMenu && !challenge && privacyPage" back @back="goBack" />
   <DailyScreen :visible="isMenu && !challenge && dailyPage" back @back="goBack" :ready="canPlay" :today="daily" :focus="dailyFocus" :results="dailyResults" :progress="dailyProgress" :finished="dailyFinished" :history="dailyHistory" :now="clockNow" :max="ROUNDS * MAX_POINTS" @play="playDaily" @replay="row => startDaily(row.day, row.seed)" @open="openDaily" @today="goTo('daily')" @results="openDailyResults" />
   <SetupScreen :visible="isMenu && !challenge && setup && !(customising && phone)" back @back="goBack" :ready="canPlay" :scored="scored" :available="choices.length" :rounds="roundCount" :games="chosenGames" :mode="mode" :custom-rules="customRules" :best="best" :last="last" :average="average" :phone="phone" :time="timeLimit" @start="newGame" @mode="setMode" @rule="setRule" @time="setTimeLimit" @customise="goTo('customise')" />
   <CustomiseScreen :visible="isMenu && !challenge && setup && customising && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :rounds="roundCount" :custom-rules="customRules" @start="newGame" @rule="setRule" />

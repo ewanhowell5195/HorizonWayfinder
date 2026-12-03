@@ -6,7 +6,7 @@ import MenuScreen from "./MenuScreen.vue"
 import SlapTitle from "./SlapTitle.vue"
 
 const props = defineProps({ visible: Boolean, count: Number, found: Number, ready: Boolean, best: Number, last: Number, average: Number, daily: Object })
-const emit = defineEmits(["play", "daily", "atlas", "fold", "scores"])
+const emit = defineEmits(["play", "daily", "atlas", "fold", "scores", "privacy"])
 const played = computed(() => props.best !== null && props.best !== undefined)
 
 const countLabel = computed(() => props.count ? `${props.count} locations` : "")
@@ -49,7 +49,7 @@ function play() {
       <div id="home-credit"></div>
     </template>
     <template #after>
-      <HomeAbout :count="count" @play="play" />
+      <HomeAbout :count="count" @play="play" @privacy="emit('privacy')" />
     </template>
   </MenuScreen>
 </template>

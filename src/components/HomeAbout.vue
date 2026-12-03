@@ -5,7 +5,7 @@ import { loadScores } from "../lib/stats.js"
 import ArrowIcon from "./ArrowIcon.vue"
 
 defineProps({ count: Number })
-const emit = defineEmits(["play"])
+const emit = defineEmits(["play", "privacy"])
 // the play area masks in public/map at the fog edge's midpoint, both games together
 const MAP_KM2 = 45
 const TRIBE_COUNT = TRIBES.filter(tribe => tribe.tribe && tribe.tribe !== "neutral").length
@@ -96,7 +96,10 @@ const SHOTS = [
     <footer class="site-footer">
       <div class="credit">
         <span class="mark"><i class="mark-emblem"></i>Horizon Wayfinder</span>
-        <span>Made by <a href="https://ewanhowell.com" target="_blank" rel="noopener">Ewan Howell</a></span>
+        <span class="links">
+          <a href="/privacy" @click.prevent="emit('privacy')">Privacy Policy</a>
+          <span>Made by <a href="https://ewanhowell.com" target="_blank" rel="noopener">Ewan Howell</a></span>
+        </span>
       </div>
       <p>Horizon Wayfinder is a fan made project. It is not affiliated with, endorsed or sponsored by Sony Interactive Entertainment or Guerrilla Games. Horizon Zero Dawn, Horizon Forbidden West and all related names and images belong to their respective owners.</p>
     </footer>
@@ -296,6 +299,12 @@ h3 {
   justify-content: space-between;
   align-items: center;
   gap: 12px 24px;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
 }
 
 .site-footer p {
