@@ -172,7 +172,7 @@ defineExpose({ room })
           </div>
           <div class="actions button-row bright">
             <button class="secondary" type="button" @click="emit('menu')">Menu</button>
-            <button type="button" @click="emit('again')">Play again</button>
+            <button type="button" @click="emit('again')">{{ daily ? "New game" : "Play again" }}</button>
           </div>
         </div>
       </div>
