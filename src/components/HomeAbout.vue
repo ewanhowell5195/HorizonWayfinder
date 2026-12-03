@@ -1,11 +1,17 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref } from "vue"
+import { untilLabel } from "../lib/daily.js"
+import { MAX_POINTS, ROUNDS } from "../lib/game.js"
 import { TRIBES } from "../lib/rules.js"
 import { loadScores } from "../lib/stats.js"
 import ArrowIcon from "./ArrowIcon.vue"
+import DailyGraph from "./DailyGraph.vue"
 
-defineProps({ count: Number })
-const emit = defineEmits(["play", "privacy"])
+const props = defineProps({ count: Number, ready: Boolean, daily: Object, now: Number })
+const emit = defineEmits(["play", "privacy", "daily", "play-daily", "daily-results"])
+const DAILY_MAX = ROUNDS * MAX_POINTS
+const result = computed(() => props.daily?.result ?? null)
+const until = computed(() => props.daily ? untilLabel(props.daily.next - props.now) : "-")
 // the play area masks in public/map at the fog edge's midpoint, both games together
 const MAP_KM2 = 45
 const TRIBE_COUNT = TRIBES.filter(tribe => tribe.tribe && tribe.tribe !== "neutral").length
@@ -15,6 +21,14 @@ const guesses = ref(null)
 const near = ref(new Set())
 let observer = null
 let nearObserver = null
+
+function number(value) {
+  return Number.isInteger(value) ? value.toLocaleString("en") : "-"
+}
+
+function playDaily() {
+  emit(props.daily?.finished ? "daily-results" : "play-daily")
+}
 
 function loadNumbers() {
   loadScores().then(scores => {
@@ -65,6 +79,28 @@ const SHOTS = [
         <em>{{ String(n + 1).padStart(2, "0") }}</em>
         <h3>{{ shot.title }}</h3>
         <p>{{ shot.text }}</p>
+      </div>
+    </section>
+    <section class="daily">
+      <div class="daily-text">
+        <p class="eyebrow">{{ daily ? daily.title : "Every day" }}</p>
+        <h2 class="about-title"><span>Daily</span><span class="outline">Challenge</span></h2>
+        <p class="lede">Five photospheres, the same for everyone. Your first try is scored and ranked against everyone else who plays that day. A new one starts every midnight UTC.</p>
+        <div class="button-row">
+          <button class="action" type="button" :disabled="!ready || !daily" @click="playDaily">{{ daily?.finished ? "View results" : daily?.progress ? "Continue" : result ? "Replay" : "Play the Daily" }}<ArrowIcon /></button>
+          <button class="secondary action" type="button" @click="emit('daily')">Past dailies</button>
+        </div>
+      </div>
+      <div class="panel daily-card">
+        <div class="stat-row daily-numbers">
+          <div class="stat-block"><small class="label">Played today</small><strong>{{ number(daily?.players) }}</strong></div>
+          <div class="stat-block"><small class="label">Average</small><strong>{{ number(daily?.average) }}</strong></div>
+          <div class="stat-block"><small class="label">Next daily</small><strong>{{ until }}</strong></div>
+        </div>
+        <div class="daily-yours">
+          <div class="stat-block"><small class="label">Your score</small><strong :class="{ none: !result }">{{ result ? number(result.score) : "Not played yet" }}</strong><span v-if="result">Out of {{ DAILY_MAX.toLocaleString("en") }}</span></div>
+          <DailyGraph v-if="result?.spread" class="daily-graph" :spread="result.spread" :score="result.score" :max="DAILY_MAX" :percentile="result.percentile" ready />
+        </div>
       </div>
     </section>
     <section ref="vista" class="vista" data-image="vista">
@@ -129,7 +165,7 @@ const SHOTS = [
   background: linear-gradient(rgba(7, 9, 12, 0) 0px, rgba(7, 9, 12, 0.001) calc(var(--fade-length) * 0.009), rgba(7, 9, 12, 0.004) calc(var(--fade-length) * 0.024), rgba(7, 9, 12, 0.011) calc(var(--fade-length) * 0.045), rgba(7, 9, 12, 0.021) calc(var(--fade-length) * 0.07), rgba(7, 9, 12, 0.037) calc(var(--fade-length) * 0.099), rgba(7, 9, 12, 0.063) calc(var(--fade-length) * 0.135), rgba(7, 9, 12, 0.097) calc(var(--fade-length) * 0.175), rgba(7, 9, 12, 0.139) calc(var(--fade-length) * 0.218), rgba(7, 9, 12, 0.191) calc(var(--fade-length) * 0.265), rgba(7, 9, 12, 0.271) calc(var(--fade-length) * 0.33), rgba(7, 9, 12, 0.369) calc(var(--fade-length) * 0.405), rgba(7, 9, 12, 0.5) calc(var(--fade-length) * 0.5), rgba(7, 9, 12, 0.631) calc(var(--fade-length) * 0.595), rgba(7, 9, 12, 0.73) calc(var(--fade-length) * 0.67), rgba(7, 9, 12, 0.809) calc(var(--fade-length) * 0.735), rgba(7, 9, 12, 0.861) calc(var(--fade-length) * 0.782), rgba(7, 9, 12, 0.903) calc(var(--fade-length) * 0.825), rgba(7, 9, 12, 0.937) calc(var(--fade-length) * 0.865), rgba(7, 9, 12, 0.963) calc(var(--fade-length) * 0.901), rgba(7, 9, 12, 0.979) calc(var(--fade-length) * 0.93), rgba(7, 9, 12, 0.99) calc(var(--fade-length) * 0.955), rgba(7, 9, 12, 0.996) calc(var(--fade-length) * 0.976), rgba(7, 9, 12, 0.999) calc(var(--fade-length) * 0.991), rgba(7, 9, 12, 1) var(--fade-length));
 }
 
-.intro, .shot, .points, .made, .site-footer {
+.intro, .shot, .daily, .points, .made, .site-footer {
   width: 100%;
   max-width: 1180px;
   margin: 0 auto;
@@ -192,6 +228,56 @@ h3 {
   font-size: 16px;
   line-height: 1.65;
   color: rgba(232, 234, 237, 0.8);
+}
+
+.daily {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: clamp(28px, 4vw, 64px);
+}
+
+.daily .lede {
+  margin: 0 0 28px;
+}
+
+.daily .button-row {
+  width: fit-content;
+}
+
+.daily-card {
+  display: grid;
+  gap: 28px;
+  padding: clamp(22px, 3vw, 36px);
+}
+
+.daily-numbers {
+  flex-wrap: wrap;
+  row-gap: 18px;
+}
+
+.daily-yours {
+  display: grid;
+  gap: 18px;
+  padding-top: 28px;
+  border-top: 1px solid var(--border);
+}
+
+.daily-yours span {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.daily-yours strong {
+  color: var(--accent);
+}
+
+.daily-yours strong.none {
+  color: var(--muted);
+}
+
+.daily-graph {
+  width: min(100%, 460px);
 }
 
 .vista {
@@ -340,7 +426,7 @@ h3 {
     padding: calc(var(--fade-length) + 40px) 20px 0;
   }
 
-  .shot, .shot.flipped, .points {
+  .shot, .shot.flipped, .daily, .points {
     grid-template-columns: 1fr;
   }
 

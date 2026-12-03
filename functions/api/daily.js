@@ -138,7 +138,8 @@ export async function onRequestGet({ env, request }) {
   if (params.has("score") && Number.isInteger(score) && score >= 0 && score <= ROUNDS * MAX_POINTS) {
     return Response.json(Object.assign({ day, seed, next }, await standing(env, day, seed, score, !params.has("unsaved"))), { headers: { "Cache-Control": "no-store" } })
   }
-  return Response.json({ day, seed, next }, { headers: { "Cache-Control": "no-store" } })
+  const { players, average } = await env.DB.prepare("SELECT COUNT(*) AS players, ROUND(AVG(score)) AS average FROM daily_scores WHERE day = ?").bind(day).first()
+  return Response.json({ day, seed, next, players, average }, { headers: { "Cache-Control": "no-store" } })
 }
 
 export async function onRequestPost({ env, request }) {

@@ -5,8 +5,8 @@ import HomeAbout from "./HomeAbout.vue"
 import MenuScreen from "./MenuScreen.vue"
 import SlapTitle from "./SlapTitle.vue"
 
-const props = defineProps({ visible: Boolean, prerendered: Boolean, count: Number, found: Number, ready: Boolean, best: Number, last: Number, average: Number, daily: Object })
-const emit = defineEmits(["play", "daily", "atlas", "fold", "scores", "privacy"])
+const props = defineProps({ visible: Boolean, prerendered: Boolean, count: Number, found: Number, ready: Boolean, best: Number, last: Number, average: Number, daily: Object, now: Number })
+const emit = defineEmits(["play", "daily", "atlas", "fold", "scores", "privacy", "play-daily", "daily-results"])
 const played = computed(() => props.best !== null && props.best !== undefined)
 
 const countLabel = computed(() => props.count ? `${props.count} locations` : "")
@@ -49,7 +49,7 @@ function play() {
       <div id="home-credit"></div>
     </template>
     <template #after>
-      <HomeAbout :count="count" @play="play" @privacy="emit('privacy')" />
+      <HomeAbout :count="count" :ready="ready" :daily="daily" :now="now" @play="play" @privacy="emit('privacy')" @daily="emit('daily')" @play-daily="emit('play-daily')" @daily-results="emit('daily-results')" />
     </template>
   </MenuScreen>
 </template>
