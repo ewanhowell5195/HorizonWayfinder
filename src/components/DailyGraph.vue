@@ -32,7 +32,7 @@
   }
 
   function draw() {
-    if (drawn.value || !props.ready || !props.spread || !Number.isInteger(props.percentile)) {
+    if (drawn.value || !props.ready || !props.spread || !Number.isFinite(props.percentile)) {
       return
     }
     drawn.value = true
@@ -41,7 +41,7 @@
     shown.value = 0
     function tick(now) {
       const t = Math.min((now - begin) / DRAW_MS, 1)
-      shown.value = Math.round(target * (1 - (1 - t) ** 3))
+      shown.value = Math.round(target * (1 - (1 - t) ** 3) * 10) / 10
       if (t < 1) {
         frame = requestAnimationFrame(tick)
       }
@@ -65,7 +65,7 @@
   <div class="daily-body" :class="{ drawn }" :style="{ '--draw-ms': `${DRAW_MS}ms`, '--you': you }">
     <div class="daily-rank">
       <small>Better than</small>
-      <strong>{{ Number.isInteger(percent) ? percent : "-" }}<span>%</span></strong>
+      <strong>{{ Number.isFinite(percent) ? percent : "-" }}<span>%</span></strong>
       <small>of players</small>
     </div>
     <div v-if="spread" class="daily-graph" aria-hidden="true">

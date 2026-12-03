@@ -41,7 +41,7 @@
   }
 
   function percent(value) {
-    return Number.isInteger(value) ? `${value}%` : "-"
+    return Number.isFinite(value) ? `${value}%` : "-"
   }
 </script>
 

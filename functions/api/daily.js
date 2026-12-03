@@ -119,7 +119,7 @@ async function standing(env, day, seed, score, saved = true) {
     return { players, percentile: null, average: null, spread: null }
   }
   const peak = Math.max(...bins)
-  return { players, percentile: Math.round(share / weight * 100), average: Math.round(total / weight), spread: bins.map(value => Math.round(value / peak * 100) / 100) }
+  return { players, percentile: Math.round(share / weight * 1000) / 10, average: Math.round(total / weight), spread: bins.map(value => Math.round(value / peak * 100) / 100) }
 }
 
 function validDay(day, now) {
