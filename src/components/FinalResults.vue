@@ -186,8 +186,8 @@ defineExpose({ room, skip })
             <DailyGraph :spread="daily.spread" :score="daily.score" :max="max" :percentile="daily.percentile" :animate="playing" :ready="revealed" />
           </div>
           <div v-if="share" class="share">
-            <button class="secondary" type="button" :title="share.results" @click="copy('results')">{{ copied === "results" ? "Copied" : "Share results" }}</button>
-            <button class="secondary" type="button" :title="share.challenge" @click="copy('challenge')">{{ copied === "challenge" ? "Copied" : "Challenge a friend" }}</button>
+            <button class="secondary" :class="{ copied: copied === 'results' }" type="button" :title="share.results" @click="copy('results')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>{{ copied === "results" ? "Copied" : "Share results" }}</button>
+            <button class="secondary" :class="{ copied: copied === 'challenge' }" type="button" :title="share.challenge" @click="copy('challenge')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 17.5 3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2M14.5 6.5 18 3h3v3l-3.5 3.5M5 14l4 4M7 17l-3 3M3 19l2 2" /></svg>{{ copied === "challenge" ? "Copied" : "Challenge a friend" }}</button>
           </div>
           <div class="actions button-row bright">
             <button class="secondary" type="button" @click="emit('menu')">Menu</button>
@@ -445,9 +445,35 @@ defineExpose({ room, skip })
 }
 
 .share button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   padding: 8px 10px;
   font-size: 12px;
   white-space: nowrap;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.share svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.share button:hover, .share button.copied {
+  color: var(--accent);
+  background: rgba(242, 165, 65, 0.12);
+  border-color: rgba(242, 165, 65, 0.6);
+  filter: none;
 }
 
 .actions > * {
