@@ -1747,9 +1747,9 @@ async function showSummary(record = true) {
       submitDaily(game.daily, game.total, guessCode(game.results))
     } else if (state === "replay" || state === "shared") {
       const shown = summary.value
-      fetchDaily(game.daily, game.total, { unsaved: true }).then(({ day, percentile, spread }) => {
+      fetchDaily(game.daily, game.total, { unsaved: true }).then(({ day, percentile, players, spread }) => {
         if (summary.value === shown && day === shown.daily.day) {
-          summary.value.daily = Object.assign({}, summary.value.daily, { percentile, spread })
+          summary.value.daily = Object.assign({}, summary.value.daily, { percentile, players, spread })
         }
       }, error => console.warn(error))
     }
