@@ -10,6 +10,7 @@ import HomeScreen from "./components/HomeScreen.vue"
 import MapView from "./components/MapView.vue"
 import PhotoSphere from "./components/PhotoSphere.vue"
 import ScoreReveal from "./components/ScoreReveal.vue"
+import SwapText from "./components/SwapText.vue"
 import RoundIntro from "./components/RoundIntro.vue"
 import SlideBackdrop from "./components/SlideBackdrop.vue"
 import GamesScreen from "./components/GamesScreen.vue"
@@ -72,6 +73,7 @@ const REVEAL_COUNT_MS = 1600
 const REVEAL_DOCK_MS = 3000
 const SAVED_GAME = "savedGame"
 const REVEALED_GAMES = "revealedGames"
+const FOCUS_BAR_HEIGHT = 110
 // the <title> in index.html
 const HOME_TITLE = "Horizon Wayfinder · A GeoGuessr Style Game for Horizon"
 const GAME_SUFFIXES = { both: "", hzd: "ZeroDawn", hfw: "ForbiddenWest" }
@@ -100,6 +102,7 @@ const intro = ref(false)
 const setup = ref(false)
 const customising = ref(false)
 const phone = useMedia("(max-width: 760px)")
+const narrow = useMedia("(max-width: 899px)")
 const choosing = ref(false)
 const pickingAreas = ref(false)
 const dailyPage = ref(false)
@@ -135,6 +138,9 @@ const seedInput = ref(new URLSearchParams(location.search).get("seed") || "")
 const seedError = ref("")
 const challenge = ref(readChallenge(location.search))
 const viewing = ref(null)
+const focusedRound = ref(null)
+const focusPeek = ref(0)
+const resultsCollapsed = ref(false)
 const viewStats = ref(null)
 const daily = ref(null)
 const dailyResults = ref(readJson(DAILY_RESULTS) || {})
@@ -179,6 +185,12 @@ const atlasRows = computed(() => {
 })
 const playing = computed(() => isRound.value && !intro.value)
 const swapView = computed(() => swapped.value && playing.value)
+const infoBar = computed(() => {
+  if (phase.value === "summary" && summary.value && focusedRound.value !== null) {
+    return { title: `Round ${focusedRound.value + 1}`, focus: true }
+  }
+  return viewing.value && !viewing.value.loading && (phase.value !== "result" || atlas.value) ? viewing.value : null
+})
 const sphereActive = computed(() => playing.value || Boolean(viewing.value && !viewing.value.loading))
 const choices = computed(() => pool.value.filter(round => rules.value[round.location] && tribeOn(rules.value, round.tribe)))
 const tribeCounts = computed(() => Object.fromEntries(TRIBES.map(tribe => [tribe.id, pool.value.filter(round => rules.value[round.location] && tribeRules(round.tribe).includes(tribe.id)).length])))
@@ -213,6 +225,8 @@ let viewRanges = {}
 let guessMarker = null
 let scoreReveal = null
 let resultMarkers = []
+let summaryParts = []
+let statsFor = null
 let presentedRound = -1
 let presentedAtlas = null
 let viewToken = 0
@@ -625,9 +639,13 @@ async function drawAtlas() {
 }
 
 function showStats(name) {
+  if (statsFor === name && viewStats.value) {
+    return
+  }
+  statsFor = name
   viewStats.value = null
   loadScores().then(scores => {
-    if (viewing.value) {
+    if (statsFor === name && (viewing.value || focusedRound.value !== null)) {
       viewStats.value = scores[name] || null
     }
   })
@@ -887,6 +905,7 @@ function clearMarkers() {
   resultMarkers.forEach(marker => marker.remove())
   resultMarkers = []
   bigmap.value?.setLines([])
+  bigmap.value?.setHeat(null)
 }
 
 async function loadPool() {
@@ -1211,6 +1230,8 @@ async function restoreGame(saved, { smooth = false } = {}) {
   choosing.value = false
   dailyPage.value = false
   scoresPage.value = false
+  focusedRound.value = null
+  resultsCollapsed.value = false
   game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(saved.rules), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, spent: saved.spent || 0, daily: saved.daily || null, dailyScored: Boolean(saved.dailyScored), shared: Boolean(saved.shared) }
   gameRules.value = game.rules
   gameTime.value = game.time
@@ -1548,6 +1569,10 @@ function viewableAnswer(index, number) {
   element.querySelector(".dot").addEventListener("click", () => {
     if (summary.value) {
       summary.value.animate = false
+      if (focusedRound.value !== index) {
+        focusRound(index)
+        return
+      }
     }
     openView({ round: index })
   })
@@ -1606,14 +1631,12 @@ function stopReveal() {
   }
 }
 
-async function showSummary(record = true) {
-  game.state = "summary"
-  saveGame()
+function drawSummary(fade = false) {
   clearMarkers()
   const last = game.results.length - 1
-  game.results.forEach((entry, n) => {
+  summaryParts = game.results.map((entry, n) => {
     const guess = pin(), answer = viewableAnswer(n, n + 1)
-    if (n < last) {
+    if (fade && n < last) {
       guess.classList.add("fade-in")
       answer.classList.add("fade-in")
     }
@@ -1621,9 +1644,70 @@ async function showSummary(record = true) {
       resultMarkers.push(bigmap.value.addMarker(guess, entry.guess.x, entry.guess.y))
     }
     resultMarkers.push(bigmap.value.addMarker(answer, entry.answer.x, entry.answer.y))
+    return entry.guess ? [guess, answer] : [answer]
   })
   const lined = game.results.map((entry, n) => ({ entry, n })).filter(({ entry }) => entry.guess)
-  bigmap.value.setLines(lined.map(({ entry }) => [entry.guess, entry.answer]), lined.map(({ n }) => n < last ? "fade-in" : null))
+  const lines = bigmap.value.setLines(lined.map(({ entry }) => [entry.guess, entry.answer]), lined.map(({ n }) => fade && n < last ? "fade-in" : null))
+  lined.forEach(({ n }, line) => summaryParts[n].push(lines[line]))
+  dimSummary()
+}
+
+function dimSummary() {
+  summaryParts.forEach((elements, n) => elements.forEach(element => element.classList.toggle("dimmed", focusedRound.value !== null && n !== focusedRound.value)))
+}
+
+function fitSummary() {
+  const room = finalResults.value?.room(resultsCollapsed.value) || {}
+  if (room.peek) {
+    focusPeek.value = room.peek
+  }
+  const entries = focusedRound.value === null ? game.results : [game.results[focusedRound.value]]
+  bigmap.value.fit(entries.flatMap(entry => [entry.guess, entry.answer]).filter(Boolean), room.peek && focusedRound.value !== null ? { inset: room.inset + FOCUS_BAR_HEIGHT } : room)
+}
+
+function focusRound(index) {
+  if (!game || game.state !== "summary") {
+    return
+  }
+  focusedRound.value = focusedRound.value === index ? null : index
+  bigmap.value.setHeat(null)
+  if (focusedRound.value !== null) {
+    showStats(game.rounds[index].name)
+    resultsCollapsed.value = narrow.value
+    showRoundHeat(index)
+  }
+  dimSummary()
+  fitSummary()
+}
+
+function showRoundHeat(index) {
+  const current = game
+  loadGuesses(current.rounds[index].name).then(guesses => {
+    if (game === current && game.state === "summary" && focusedRound.value === index) {
+      bigmap.value.setHeat(guesses.map(([game, x, y]) => bigmap.value.place(game, x, y)), pool.value.map(round => bigmap.value.place(round.game, round.x, round.y)))
+    }
+  }, error => console.warn(error))
+}
+
+function toggleResults() {
+  resultsCollapsed.value = !resultsCollapsed.value
+  fitSummary()
+}
+
+function toggleFocusView() {
+  if (viewing.value) {
+    leaveView()
+  } else {
+    openView({ round: focusedRound.value })
+  }
+}
+
+async function showSummary(record = true) {
+  game.state = "summary"
+  saveGame()
+  focusedRound.value = null
+  resultsCollapsed.value = false
+  drawSummary(true)
   if (record && modeOf(game.rules) !== "custom") {
     const key = name => scoreKey(name, modeOf(game.rules), game.games, game.time)
     writeStore(key("lastScore"), game.total)
@@ -1831,6 +1915,10 @@ function onKey(event) {
     if (event.key === "Escape") {
       leaveView()
     }
+    return
+  }
+  if (event.key === "Escape" && phase.value === "summary" && focusedRound.value !== null) {
+    focusRound(focusedRound.value)
     return
   }
   if (isMenu.value && !challenge.value && event.key === "Escape" && (setup.value || choosing.value || atlas.value || dailyPage.value || scoresPage.value)) {
@@ -2072,16 +2160,17 @@ onBeforeUnmount(() => {
   </Transition>
   <ResultsGate v-if="resultsGate" @show="showSharedResults" @play="playSharedFirst" />
   <Transition name="card">
-    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :max="summary.max" :mode="gameMode" :share="summary.share" :shared="summary.shared" :daily="summary.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; openView({ round: index }) }" />
+    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :max="summary.max" :mode="gameMode" :share="summary.share" :shared="summary.shared" :daily="summary.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults" />
   </Transition>
   <Transition name="card">
-    <div v-if="viewing && !viewing.loading && (phase !== `result` || atlas)" class="panel viewing">
-      <span>{{ viewing.title }} photosphere</span>
-      <span v-if="viewing.unfound" class="viewing-best">You haven't found this one yet</span>
-      <span v-else-if="typeof viewing.best === `number`" class="viewing-best">Your closest guess <strong>{{ formatDistance(viewing.best) }}</strong></span>
-      <span v-else-if="viewing.best" class="viewing-best">{{ MISSED[viewing.best] }}</span>
+    <div v-if="infoBar" class="panel viewing" :class="{ mapped: infoBar.focus && !viewing, covered: infoBar.focus && !viewing && narrow && !resultsCollapsed }" :style="{ '--focus-peek': `${focusPeek}px` }">
+      <span>{{ infoBar.title }} photosphere</span>
+      <span v-if="infoBar.unfound" class="viewing-best">You haven't found this one yet</span>
+      <span v-else-if="typeof infoBar.best === `number`" class="viewing-best">Your closest guess <strong>{{ formatDistance(infoBar.best) }}</strong></span>
+      <span v-else-if="infoBar.best" class="viewing-best">{{ MISSED[infoBar.best] }}</span>
       <span v-if="viewStats" class="viewing-best" :title="statsLabel(viewStats)">Average difficulty <strong>{{ viewStats.difficulty }}</strong> / 10</span>
-      <button class="secondary" type="button" @click="leaveView">{{ atlas ? "Back to the map" : "Back to results" }}</button>
+      <button v-if="infoBar.focus" class="secondary" type="button" @click="toggleFocusView"><SwapText :text="viewing ? 'View map' : 'View photosphere'" /></button>
+      <button v-else class="secondary" type="button" @click="leaveView">{{ atlas ? "Back to the map" : "Back to results" }}</button>
     </div>
   </Transition>
   <div ref="menuMark" class="menu-mark" :class="{ shown: markShown, stacked: isRound && phone, over: isRound, 'out-of-view': clearView }" :style="{ translate: homeShown && markPush ? `0 ${markPush}px` : null }">
@@ -2301,5 +2390,34 @@ onBeforeUnmount(() => {
   padding: 8px 14px;
   font-size: 13px;
   white-space: nowrap;
+}
+
+.viewing button span {
+  font-size: inherit;
+}
+
+.viewing.covered {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 899px) {
+  .viewing {
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 8px;
+    width: max-content;
+    max-width: calc(100vw - 24px);
+    padding: 10px 12px;
+    transition: bottom 0.4s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.3s ease;
+  }
+
+  .viewing.mapped {
+    bottom: calc(var(--focus-peek) + 10px);
+  }
+
+  .viewing button {
+    flex: 1 0 100%;
+  }
 }
 </style>

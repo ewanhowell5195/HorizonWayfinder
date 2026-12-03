@@ -669,6 +669,18 @@ a.mark[href]:hover {
   animation: fade-in 0.6s ease 0.2s backwards;
 }
 
+.marker, .map-line {
+  transition: opacity 0.35s ease;
+}
+
+.marker.dimmed, .map-line.dimmed {
+  opacity: 0;
+}
+
+.marker.dimmed .dot {
+  pointer-events: none;
+}
+
 .marker.drop-in .dot {
   animation: drop-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }

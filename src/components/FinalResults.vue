@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { MODE_NAMES } from "../lib/rules.js"
 import DailyGraph from "./DailyGraph.vue"
 import OnceImage from "./OnceImage.vue"
@@ -33,8 +33,8 @@ function rayGradient() {
   return `conic-gradient(${stops.join(", ")})`
 }
 
-const props = defineProps({ results: Array, total: Number, max: Number, mode: String, share: Object, shared: Boolean, daily: Object, animate: Boolean })
-const emit = defineEmits(["menu", "again", "view", "settled"])
+const props = defineProps({ results: Array, total: Number, max: Number, mode: String, share: Object, shared: Boolean, daily: Object, animate: Boolean, focused: Number, collapsed: Boolean })
+const emit = defineEmits(["menu", "again", "view", "settled", "collapse"])
 const playing = props.animate
 const shown = ref(playing ? 0 : props.total)
 const rowScores = ref(props.results.map(result => playing ? 0 : result.score))
@@ -53,6 +53,8 @@ const glow = computed(() => props.max ? shown.value / props.max * MAX_GLOW : 0)
 const rayLayers = RAY_LAYERS.map(({ spin, reverse, flicker }) => ({ background: rayGradient(), "--spin": `${spin}s`, "--direction": reverse ? "reverse" : "normal", "--flicker": `${flicker}s`, "--offset": `${-Math.random() * flicker}s` }))
 const copied = ref(null)
 const root = ref(null)
+const rounds = ref(null)
+const shift = ref(0)
 const modeName = computed(() => props.mode !== "normal" ? MODE_NAMES[props.mode] : "")
 let frame = 0
 const timers = []
@@ -97,16 +99,40 @@ function countRow(n) {
   frame = requestAnimationFrame(tick)
 }
 
-function room() {
+function roundsTop() {
+  return rounds.value.offsetTop + rounds.value.offsetParent.offsetTop
+}
+
+function room(collapsed = false) {
   const width = root.value.offsetWidth
   if (innerWidth >= 900) {
     return { left: Math.max(24, innerWidth * 0.04) + width * DOCK_SCALE + 24 }
   }
-  return { inset: Math.min(root.value.offsetHeight + EXTRAS_HEIGHT, innerHeight * 0.55) + 24 }
+  const height = root.value.offsetHeight
+  if (collapsed) {
+    const peek = roundsTop() * DOCK_SCALE
+    return { inset: peek + 24, peek }
+  }
+  return { inset: Math.min(height + EXTRAS_HEIGHT, innerHeight * 0.55) + 24 }
 }
+
+function measure() {
+  if (root.value && rounds.value) {
+    const height = root.value.offsetHeight
+    shift.value = 12 + height * (1 + DOCK_SCALE) / 2 - roundsTop() * DOCK_SCALE
+  }
+}
+
+watch(() => props.collapsed, collapsed => {
+  measure()
+  if (collapsed) {
+    root.value.scrollTop = 0
+  }
+})
 
 
 onMounted(() => {
+  measure()
   if (!playing) {
     emit("settled")
     return
@@ -156,9 +182,10 @@ defineExpose({ room, skip })
 </script>
 
 <template>
-  <div ref="root" class="final" :class="{ animate: playing && !skipped, grown, docked, skipped }" :style="{ '--grow-scale': GROW_SCALE, '--dock-scale': DOCK_SCALE, '--dock-ms': `${DOCK_MS}ms`, '--slam-ms': `${SLAM_MS}ms`, '--slam-delay': `${POINT_LAG_MS}ms` }">
+  <div ref="root" class="final" :class="{ animate: playing && !skipped, grown, docked, skipped, collapsed }" :style="{ '--grow-scale': GROW_SCALE, '--dock-scale': DOCK_SCALE, '--dock-ms': `${DOCK_MS}ms`, '--slam-ms': `${SLAM_MS}ms`, '--slam-delay': `${POINT_LAG_MS}ms`, '--shift': `${shift}px` }">
     <OnceImage ref="crest" class="crest" src="/summary/crest.avif" still="/summary/crest-end.avif" :ms="CREST_MS" :delay="capsAt" :animate="playing" />
     <div class="body">
+      <button class="fold" type="button" :aria-label="collapsed ? 'Show results' : 'Hide results'" :title="collapsed ? 'Show results' : 'Hide results'" @click="emit('collapse')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
       <div class="total" :class="{ subtitled: grown || docked }" :style="{ '--glow': glow }">
         <div class="rays" aria-hidden="true">
           <i v-for="(layer, n) in rayLayers" :key="n" :style="layer"></i>
@@ -168,9 +195,9 @@ defineExpose({ room, skip })
         </div>
         <span class="out-of">out of {{ max.toLocaleString() }}<template v-if="modeName"> &middot; {{ modeName }}</template></span>
       </div>
-      <ol class="rounds">
-        <li v-for="(result, n) in results" :key="n" :class="{ shown: n < visible }">
-          <button type="button" :title="`View the round ${n + 1} photosphere`" @click="emit('view', n)">
+      <ol ref="rounds" class="rounds">
+        <li v-for="(result, n) in results" :key="n" :class="{ shown: n < visible, active: n === focused }">
+          <button type="button" :title="`Show round ${n + 1} on the map`" @click="emit('view', n)">
             <img :src="`/rounds/${n % 5 + 1}.webp`" alt="" draggable="false">
             <span class="distance">{{ result.distance }}</span>
             <strong>{{ rowScores[n].toLocaleString() }}</strong>
@@ -248,6 +275,7 @@ defineExpose({ room, skip })
 }
 
 .body {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: stretch;
@@ -392,7 +420,7 @@ defineExpose({ room, skip })
   animation: none;
 }
 
-.rounds button:hover {
+.rounds button:hover, .rounds .active button {
   background: rgba(242, 165, 65, 0.1);
   border-color: rgba(242, 165, 65, 0.4);
   filter: none;
@@ -499,6 +527,57 @@ defineExpose({ room, skip })
     translate: -50% -100%;
     scale: var(--dock-scale);
   }
+
+  .final.docked.collapsed {
+    translate: -50% calc(-100% + var(--shift));
+  }
+
+  .final.collapsed {
+    overflow: hidden;
+  }
+
+  .final.docked .fold {
+    display: grid;
+  }
+
+  .final.collapsed .fold svg {
+    rotate: 180deg;
+  }
+}
+
+.fold {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  user-select: none;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.fold:hover {
+  color: var(--accent);
+  background: rgba(242, 165, 65, 0.12);
+  border-color: rgba(242, 165, 65, 0.6);
+  filter: none;
+}
+
+.fold svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: rotate 0.3s ease;
 }
 
 @keyframes fade-in {

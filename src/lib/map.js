@@ -2376,6 +2376,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
         return { ends, element, progress: 1 }
       })
       needsDraw = true
+      return lines.map(entry => entry.element)
     },
     setLineProgress(progress) {
       lines.forEach(entry => entry.progress = progress)
