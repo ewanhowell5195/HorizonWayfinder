@@ -21,6 +21,12 @@ export const PAGES = {
     image: "social/daily.jpg",
     buttons: [["Play the Daily", "daily"], ["Play", "play"]]
   },
+  privacy: {
+    name: "Privacy Policy",
+    description: "How Horizon Wayfinder handles your data.",
+    image: "social/home.jpg",
+    buttons: [["Play", "play"], ["Open the map", "map"]]
+  },
   results: {
     name: "Results",
     description: "See every guess on the map, then play the same photospheres and try to beat it.",
