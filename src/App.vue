@@ -219,6 +219,8 @@ let viewToken = 0
 let paused = null
 let introRunning = false
 let beginRound = null
+let skipCountdown = null
+let swallowClick = false
 let clock = null
 let atlasMarkers = []
 let clockTimer = 0
@@ -940,21 +942,64 @@ function drop(round) {
 }
 
 async function countDown(current, round) {
-  for (let n = COUNTDOWN; n > 0; n--) {
+  let skipped = false
+  const skip = new Promise(resolve => skipCountdown = () => {
+    skipped = true
+    resolve()
+  })
+  for (let n = COUNTDOWN; n > 0 && !skipped; n--) {
     if (game !== current) {
+      skipCountdown = null
       return
     }
     const tick = performance.now()
     status.countdown = n
-    await wait(QUIET_MS)
+    await Promise.race([wait(QUIET_MS), skip])
     if (game !== current) {
+      skipCountdown = null
       return
     }
     prepare(round, current)
-    await wait(Math.max(1000 - (performance.now() - tick), 0))
+    if (!skipped) {
+      await Promise.race([wait(Math.max(1000 - (performance.now() - tick), 0)), skip])
+    }
   }
+  skipCountdown = null
   if (game === current) {
     status.countdown = 0
+  }
+}
+
+function roundLoaded() {
+  const round = game?.rounds[game.index]
+  return Boolean(round && (round.prepared || round.bitmap))
+}
+
+function skipAnimations() {
+  let skipped = false
+  if (game?.state === "result" && scoreReveal) {
+    finishReveal(true)
+    skipped = true
+  }
+  if (phase.value === "summary" && summary.value && !summary.value.settled && finalResults.value?.skip()) {
+    skipped = true
+  }
+  if (skipCountdown && roundLoaded()) {
+    skipCountdown()
+    skipped = true
+  }
+  return skipped
+}
+
+function skipPress(event) {
+  swallowClick = skipAnimations() && event.button === 0
+}
+
+function skipClick(event) {
+  if (swallowClick) {
+    swallowClick = false
+    event.preventDefault()
+    event.stopPropagation()
   }
 }
 
@@ -1795,7 +1840,10 @@ function onKey(event) {
   if (isMenu.value || (event.key !== " " && event.key !== "Enter")) {
     return
   }
-  if (beginRound) {
+  if (skipCountdown && roundLoaded()) {
+    event.preventDefault()
+    skipCountdown()
+  } else if (beginRound) {
     event.preventDefault()
     startHeld()
   } else if (game?.state === "round" && game.guess) {
@@ -1820,7 +1868,8 @@ onMounted(async () => {
     }
   }, CLOCK_TICK_MS)
   window.addEventListener("keydown", onKey)
-  window.addEventListener("pointerdown", skipReveal, { capture: true })
+  window.addEventListener("pointerdown", skipPress, { capture: true })
+  window.addEventListener("click", skipClick, { capture: true })
   window.addEventListener("pointerdown", lockedPress, { capture: true })
   window.addEventListener("contextmenu", lockedMenu, { capture: true })
   window.addEventListener("wheel", skipReveal, { capture: true, passive: true })
@@ -1984,7 +2033,8 @@ watch(previewGame, (value, old) => {
 onBeforeUnmount(() => {
   clearInterval(clockTimer)
   window.removeEventListener("keydown", onKey)
-  window.removeEventListener("pointerdown", skipReveal, { capture: true })
+  window.removeEventListener("pointerdown", skipPress, { capture: true })
+  window.removeEventListener("click", skipClick, { capture: true })
   window.removeEventListener("pointerdown", lockedPress, { capture: true })
   window.removeEventListener("contextmenu", lockedMenu, { capture: true })
   window.removeEventListener("wheel", skipReveal, { capture: true })

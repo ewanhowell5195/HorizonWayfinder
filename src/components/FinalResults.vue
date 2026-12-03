@@ -44,6 +44,9 @@ const capsAt = playing ? counted + CAPS_PAUSE_MS : 0
 const grown = ref(false)
 const docked = ref(!playing)
 const revealed = ref(!playing)
+const skipped = ref(false)
+const crest = ref(null)
+const point = ref(null)
 const pulse = ref(0)
 const bump = ref("pulse")
 const glow = computed(() => props.max ? shown.value / props.max * MAX_GLOW : 0)
@@ -130,12 +133,31 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
 })
 
-defineExpose({ room })
+function skip() {
+  if (docked.value) {
+    return false
+  }
+  timers.forEach(clearTimeout)
+  skipped.value = true
+  visible.value = props.results.length
+  settleRows(props.results.length)
+  shown.value = props.total
+  pulse.value = 0
+  grown.value = false
+  docked.value = true
+  revealed.value = true
+  crest.value?.finish()
+  point.value?.finish()
+  emit("settled")
+  return true
+}
+
+defineExpose({ room, skip })
 </script>
 
 <template>
-  <div ref="root" class="final" :class="{ animate: playing, grown, docked }" :style="{ '--grow-scale': GROW_SCALE, '--dock-scale': DOCK_SCALE, '--dock-ms': `${DOCK_MS}ms`, '--slam-ms': `${SLAM_MS}ms`, '--slam-delay': `${POINT_LAG_MS}ms` }">
-    <OnceImage class="crest" src="/summary/crest.avif" still="/summary/crest-end.avif" :ms="CREST_MS" :delay="capsAt" :animate="playing" />
+  <div ref="root" class="final" :class="{ animate: playing && !skipped, grown, docked, skipped }" :style="{ '--grow-scale': GROW_SCALE, '--dock-scale': DOCK_SCALE, '--dock-ms': `${DOCK_MS}ms`, '--slam-ms': `${SLAM_MS}ms`, '--slam-delay': `${POINT_LAG_MS}ms` }">
+    <OnceImage ref="crest" class="crest" src="/summary/crest.avif" still="/summary/crest-end.avif" :ms="CREST_MS" :delay="capsAt" :animate="playing" />
     <div class="body">
       <div class="total" :class="{ subtitled: grown || docked }" :style="{ '--glow': glow }">
         <div class="rays" aria-hidden="true">
@@ -174,7 +196,7 @@ defineExpose({ room })
         </div>
       </div>
     </div>
-    <OnceImage class="point" src="/summary/point.avif" still="/summary/point-end.avif" :ms="POINT_MS" :delay="capsAt + POINT_LAG_MS" :animate="playing" />
+    <OnceImage ref="point" class="point" src="/summary/point.avif" still="/summary/point-end.avif" :ms="POINT_MS" :delay="capsAt + POINT_LAG_MS" :animate="playing" />
   </div>
 </template>
 
@@ -359,6 +381,15 @@ defineExpose({ room })
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid transparent;
   transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.final:not(.docked) .rounds button {
+  pointer-events: none;
+}
+
+.final.skipped, .final.skipped :is(.total, .score, .out-of, .rounds li, .extras) {
+  transition: none;
+  animation: none;
 }
 
 .rounds button:hover {

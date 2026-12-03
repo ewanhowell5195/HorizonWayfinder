@@ -27,6 +27,14 @@ onMounted(async () => {
   timers.push(setTimeout(() => current.value = objectUrl, props.delay))
 })
 
+function finish() {
+  timers.forEach(clearTimeout)
+  timers = []
+  current.value = props.still
+}
+
+defineExpose({ finish })
+
 onBeforeUnmount(() => {
   timers.forEach(clearTimeout)
   if (objectUrl) {
