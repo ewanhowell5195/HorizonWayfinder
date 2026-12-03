@@ -7,6 +7,7 @@ import { PAGES, PAGE_ALIASES, challengeDetail, dailyDetail, pageFor, pageHtml, r
 
 // the routes with a file in functions/
 const CHALLENGE_ROUTES = ["challenge", "game"]
+const LIVE_SITE = "https://horizonwayfind.ing"
 
 function minifyJson() {
   let outDir
@@ -146,8 +147,41 @@ function hoverOnly() {
   }
 }
 
+function readOnlyApi() {
+  return {
+    name: "read-only-api",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (req.method !== "POST" || !req.url.startsWith("/api/")) {
+          next()
+          return
+        }
+        try {
+          let body = ""
+          for await (const chunk of req) {
+            body += chunk
+          }
+          if (req.url.startsWith("/api/daily")) {
+            const { day, score } = JSON.parse(body || "{}")
+            const response = await fetch(`${LIVE_SITE}/api/daily?${new URLSearchParams({ day, score, unsaved: "" })}`)
+            res.statusCode = response.status
+            res.setHeader("Content-Type", "application/json")
+            res.end(await response.text())
+            return
+          }
+          res.statusCode = 204
+          res.end()
+        } catch (error) {
+          next(error)
+        }
+      })
+    }
+  }
+}
+
 export default defineConfig({
-  plugins: [reloadWebGL(), vue(), minifyJson(), pageStubs()],
+  plugins: [reloadWebGL(), vue(), minifyJson(), pageStubs(), readOnlyApi()],
   css: { postcss: { plugins: [hoverOnly()] } },
-  server: { host: "127.0.0.1", port: 9123, strictPort: true, proxy: { "/api": { target: "https://horizonwayfind.ing", changeOrigin: true } } }
+  server: { host: "127.0.0.1", port: 9123, strictPort: true, proxy: { "/api": { target: LIVE_SITE, changeOrigin: true } } }
 })
