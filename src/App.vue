@@ -1109,6 +1109,9 @@ function saveGame() {
   try {
     sessionStorage.setItem(SAVED_GAME, JSON.stringify(snapshot))
   } catch {}
+  if (history.state?.screen === "game" && sameGame(snapshot, gameParams())) {
+    history.replaceState(Object.assign({}, history.state, { saved: snapshot }), "")
+  }
   if (game.daily && game.daily === todayUtc()) {
     dailyGames.value = { [game.daily]: snapshot }
     writeStore(DAILY_GAMES, JSON.stringify(dailyGames.value))
@@ -1125,6 +1128,9 @@ function sameGame(entry, { seed, id, daily: day }) {
 }
 
 function savedGame(params) {
+  if (history.state?.saved && sameGame(history.state.saved, params)) {
+    return history.state.saved
+  }
   if (dailyGames.value[params.daily]) {
     return dailyGames.value[params.daily]
   }
@@ -1557,12 +1563,13 @@ function begin(rounds, gameRulesValue, time = 0, { daily: day = null, dailyScore
   closeView()
   stopClock()
   paused = null
+  const finished = game?.state === "summary"
   game = { rounds, index: 0, total: 0, results: [], state: "round", guess: null, rules: fullRules(gameRulesValue), games: gamesOf(fullRules(gameRulesValue)), time, spent: 0, daily: day, dailyScored }
   rememberRecent(rounds)
   game.seed = encodeSeed(game)
   game.id = Math.random().toString(36).slice(2, 8)
   const url = gameUrl(game)
-  if (history.state?.screen === "game") {
+  if (history.state?.screen === "game" && !finished) {
     replaceScreen("game", url)
   } else {
     enter("game", url)
