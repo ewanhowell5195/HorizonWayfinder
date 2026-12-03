@@ -42,7 +42,7 @@ const SEPARATE_PIECE = "hfw-east"
 const QUIET_MS = 700
 const MAP_DELAY_MS = 1200
 const SWAP_FADE_MS = 200
-const SPHERE_COUNT = __SPHERE_COUNT__
+const SPHERE_COUNTS = __SPHERE_COUNTS__
 const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", setup: "setup", customise: "setup", challenge: "challenge", game: "game", atlas: "map", daily: "daily", results: "results", privacy: "privacy" }
 const FOUND = "found"
 const MAP_TAB = "atlasTab"
@@ -200,7 +200,7 @@ const infoBar = computed(() => {
 const sphereActive = computed(() => playing.value || Boolean(viewing.value && !viewing.value.loading))
 const choices = computed(() => pool.value.filter(round => rules.value[round.location] && tribeOn(rules.value, round.tribe)))
 const tribeCounts = computed(() => Object.fromEntries(TRIBES.map(tribe => [tribe.id, pool.value.filter(round => rules.value[round.location] && tribeRules(round.tribe).includes(tribe.id)).length])))
-const counts = computed(() => ({ both: pool.value.length, hzd: pool.value.filter(round => round.game === "hzd").length, hfw: pool.value.filter(round => round.game === "hfw").length }))
+const counts = computed(() => pool.value.length ? { both: pool.value.length, hzd: pool.value.filter(round => round.game === "hzd").length, hfw: pool.value.filter(round => round.game === "hfw").length } : SPHERE_COUNTS)
 const locationCounts = computed(() => Object.fromEntries(LOCATIONS.map(location => [location.id, pool.value.filter(round => round.location === location.id).length])))
 const roundCount = computed(() => Math.min(ROUNDS, choices.value.length))
 const canPlay = computed(() => pool.value.length > 0)
@@ -2170,7 +2170,7 @@ onBeforeUnmount(() => {
       <path v-else d="M1.5 2.5h13v11h-13zM1.5 5.5h13M1.5 10.5h13" />
     </svg>
   </button>
-  <div class="bigmap" :class="{ shown: showsMap, covered: intro, waiting: (atlas && !atlasReady) || mapWaiting, atlas: atlasMap }" :inert="phase === 'summary' && summary && !summary.settled">
+  <div class="bigmap" :class="{ shown: showsMap, instant: firstLoad, covered: intro, waiting: (atlas && !atlasReady) || mapWaiting, atlas: atlasMap }" :inert="phase === 'summary' && summary && !summary.settled">
     <MapView ref="bigmap" pois scale modes @tap="atlasPicked && unpickAtlas()" />
     <LoadingEmblem :key="loadingKey" class="map-loading" />
   </div>
@@ -2199,7 +2199,7 @@ onBeforeUnmount(() => {
   <SlideBackdrop ref="backdrop" :active="((isMenu && !atlas && !resultsGate) || intro) && !restoring && !booting" :timer="isMenu && !atlas && !resultsGate && !restoring && !booting" :caption="!choosing" :dock="homeShown" />
   <AtlasScreen :visible="isMenu && atlas && !viewing" :ready="atlasReady" :found="foundRounds.length" :total="pool.length" :dev="devMode" :tab="mapTab" :list-tab="listTab" :rows="atlasRows" :picked="atlasPicked" :hovered="atlasHovered" :sort="atlasSort" :click-mode="atlasClick" @tab="setMapTab" @sort="setAtlasSort" @click-mode="setAtlasClick" @pick="pickAtlasRow" @hover="name => atlasHovered = name" @view="openView({ atlas: atlasPicked })" />
   <ChallengeScreen :visible="isMenu && Boolean(challenge) && !booting && !restoring" :ready="canPlay" :rules="challenge?.seed.rules" :games="challenge?.seed.games" :rounds="challenge?.seed.rounds.length || 0" :time="challenge?.seed.time || 0" :score="challenge?.score" :error="seedError" @play="playChallenge" />
-  <HomeScreen :visible="homeShown" :count="pool.length || SPHERE_COUNT" :found="found.size" :ready="canPlay" :best="overall.best" :last="overall.last" :average="overall.average" :daily="dailyCard" @play="goGames" @daily="goTo('daily')" @scores="goTo('scores')" @privacy="goTo('privacy')" @atlas="goAtlas" @fold="bottom => homeFold = bottom" />
+  <HomeScreen :visible="homeShown" :count="counts.both" :found="found.size" :ready="canPlay" :best="overall.best" :last="overall.last" :average="overall.average" :daily="dailyCard" @play="goGames" @daily="goTo('daily')" @scores="goTo('scores')" @privacy="goTo('privacy')" @atlas="goAtlas" @fold="bottom => homeFold = bottom" />
   <GamesScreen :visible="isMenu && !challenge && choosing && !(pickingAreas && phone)" back @back="goBack" :phone="phone" @customise="goTo('areas')" :ready="canPlay" :counts="counts" :location-counts="locationCounts" :available="choices.length" :games="games" :preview="previewGame" :lit="litAreas" :lit-tribes="litTribes" :tribe-areas="tribeAreas" :frames="tribeFrames" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" :seed="seedInput" :seed-error="seedError" @games="setGames" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" @seed="openChallenge" />
   <AreasScreen :visible="isMenu && !challenge && choosing && pickingAreas && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :location-counts="locationCounts" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" />
   <ScoresScreen :visible="isMenu && !challenge && scoresPage" back @back="goBack" :groups="breakdown" @best="viewBest" @replay="replay" />
@@ -2364,6 +2364,10 @@ onBeforeUnmount(() => {
 
 .bigmap.waiting .map-loading {
   opacity: 1;
+}
+
+.bigmap.instant, .bigmap.instant .map-loading {
+  transition: none;
 }
 
 .reveal {

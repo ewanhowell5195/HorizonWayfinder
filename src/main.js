@@ -2,13 +2,15 @@ import { createApp, nextTick } from "vue"
 import App from "./App.vue"
 import "./styles.css"
 
-const started = Array.from(document.querySelectorAll(".prerendered .rise")).map(element => element.getAnimations()[0]).find(Boolean)?.startTime
+const started = document.querySelector(".prerendered")?.getAnimations({ subtree: true }).find(animation => animation instanceof CSSAnimation)?.startTime
 
 createApp(App).mount("#app")
 
 if (typeof started === "number") {
   await nextTick()
-  for (const animation of document.querySelector("#app .home")?.getAnimations({ subtree: true }) ?? []) {
-    animation.startTime = started
+  for (const animation of document.getElementById("app").getAnimations({ subtree: true })) {
+    if (animation instanceof CSSAnimation) {
+      animation.startTime = started
+    }
   }
 }

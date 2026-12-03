@@ -1,7 +1,9 @@
 <script>
-const preload = new Image()
-preload.src = "/cauldrons/loading.webp"
-preload.decode().catch(() => {})
+if (!import.meta.env.SSR) {
+  const preload = new Image()
+  preload.src = "/cauldrons/loading.webp"
+  preload.decode().catch(() => {})
+}
 </script>
 
 <template>

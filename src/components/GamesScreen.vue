@@ -27,7 +27,7 @@ const areas = Object.fromEntries(["hzd", "hfw"].map(game => [game, LOCATIONS.fil
 const MAP_GAP = 28
 const mapsBox = reactive({ width: 0, height: 0 })
 const imageSizes = reactive({})
-const resize = new ResizeObserver(([entry]) => Object.assign(mapsBox, { width: entry.contentRect.width, height: entry.contentRect.height }))
+const resize = import.meta.env.SSR ? null : new ResizeObserver(([entry]) => Object.assign(mapsBox, { width: entry.contentRect.width, height: entry.contentRect.height }))
 
 function observeMaps(element) {
   resize.disconnect()

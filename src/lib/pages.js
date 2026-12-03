@@ -106,7 +106,7 @@ function embedJson(json, title, url, description, imageUrl, buttons) {
   return JSON.stringify(embed)
 }
 
-export function pageHtml(index, page, origin, detail = {}) {
+export function pageHtml(index, page, origin, detail = {}, app = "") {
   const base = PAGES[page]
   const title = `${detail.name ?? base.name} · Horizon Wayfinder`
   const description = detail.description ?? base.description
@@ -122,7 +122,7 @@ export function pageHtml(index, page, origin, detail = {}) {
     url ? [/(<meta property="og:url" content=")[^"]*/, `$1${url}`] : [/\s*<meta property="og:url"[^>]*>/, ""],
     [/(<meta property="og:image" content=")[^"]*/, `$1${imageUrl}`],
     [/(<script id="discord:component-embed" type="application\/json">)([\s\S]*?)(<\/script>)/, (whole, open, json, close) => open + embedJson(json, title, url, description, imageUrl, buttons) + close],
-    [/(<div id="app">)[\s\S]*?(<\/div>\s*<noscript>)/, "$1$2"]
+    [/(<div id="app">)[\s\S]*?(<\/div>\s*<noscript>)/, (whole, open, close) => open + app + close]
   ]
   let html = index
   for (const [pattern, replacement] of swaps) {

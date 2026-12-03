@@ -101,7 +101,7 @@ const dimSource = `#version 300 es
     color = texture(uArea, uv) * uAlpha;
   }`
 
-const MAX_TEXTURE = matchMedia("(pointer: coarse)").matches ? 1024 : 2048
+const MAX_TEXTURE = !import.meta.env.SSR && matchMedia("(pointer: coarse)").matches ? 1024 : 2048
 const images = new Map()
 const masks = new Map()
 

@@ -1,3 +1,4 @@
+import { renderPage } from "../../node_modules/.prerender/prerender.js"
 import { dailyDetail, pageHtml } from "../../src/lib/pages.js"
 
 export async function onRequestGet({ request, env, params }) {
@@ -9,5 +10,6 @@ export async function onRequestGet({ request, env, params }) {
   if (!index.ok) {
     throw new Error(`index.html: ${index.status}`)
   }
-  return new Response(pageHtml(await index.text(), "daily", url.origin, dailyDetail(Number(params.number), url.search, url.origin)), { headers: { "Content-Type": "text/html; charset=utf-8" } })
+  const app = await renderPage("daily", { number: Number(params.number), search: url.search })
+  return new Response(pageHtml(await index.text(), "daily", url.origin, dailyDetail(Number(params.number), url.search, url.origin), app), { headers: { "Content-Type": "text/html; charset=utf-8" } })
 }

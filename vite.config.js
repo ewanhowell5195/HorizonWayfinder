@@ -8,7 +8,11 @@ import { PAGES, PAGE_ALIASES, challengeDetail, dailyDetail, pageFor, pageHtml, r
 // the routes with a file in functions/
 const CHALLENGE_ROUTES = ["challenge", "game"]
 const LIVE_SITE = "https://horizonwayfind.ing"
-const SPHERE_COUNT = Object.values(JSON.parse(await fs.promises.readFile(path.join(import.meta.dirname, "public", "photospheres", "photospheres.json"), "utf8"))).reduce((sum, game) => sum + Object.keys(game).length, 0)
+const SPHERES = JSON.parse(await fs.promises.readFile(path.join(import.meta.dirname, "public", "photospheres", "photospheres.json"), "utf8"))
+const SPHERE_COUNTS = { both: Object.keys(SPHERES.hzd).length + Object.keys(SPHERES.hfw).length, hzd: Object.keys(SPHERES.hzd).length, hfw: Object.keys(SPHERES.hfw).length }
+// functions/ import prerender.js from here
+const PRERENDER = path.join(import.meta.dirname, "node_modules", ".prerender")
+const ROUTE_SCREENS = { play: "games", setup: "games", game: "games", challenge: "games", map: "map", daily: "daily", privacy: "privacy" }
 
 function minifyJson() {
   let outDir
@@ -28,21 +32,9 @@ function minifyJson() {
   }
 }
 
-async function prerenderHome(root, outDir) {
-  const server = path.join(root, "node_modules", ".prerender")
-  await build({ root, configFile: false, logLevel: "warn", plugins: [vue()], build: { ssr: "src/prerender.js", outDir: server, emptyOutDir: true, copyPublicDir: false } })
-  try {
-    const { renderHome } = await import(pathToFileURL(path.join(server, "prerender.js")).href)
-    const html = await renderHome(SPHERE_COUNT)
-    const file = path.join(outDir, "index.html")
-    const index = await fs.promises.readFile(file, "utf8")
-    if (!index.includes(`<div id="app"></div>`)) {
-      throw new Error("index.html has no empty #app to put the rendered home page in")
-    }
-    await fs.promises.writeFile(file, index.replace(`<div id="app"></div>`, () => `<div id="app">${html}</div>`))
-  } finally {
-    await fs.promises.rm(server, { recursive: true })
-  }
+async function buildPrerender(root) {
+  await build({ root, configFile: false, logLevel: "warn", plugins: [vue()], define: { "process.env.NODE_ENV": JSON.stringify("production") }, ssr: { target: "webworker", noExternal: true }, build: { ssr: "src/prerender.js", outDir: PRERENDER, emptyOutDir: true, copyPublicDir: false } })
+  return (await import(pathToFileURL(path.join(PRERENDER, "prerender.js")).href)).renderPage
 }
 
 function pageStubs() {
@@ -85,11 +77,18 @@ function pageStubs() {
         return
       }
       const outDir = path.resolve(config.root, config.build.outDir)
-      const index = await fs.promises.readFile(path.join(outDir, "index.html"), "utf8")
+      const renderPage = await buildPrerender(config.root)
+      const file = path.join(outDir, "index.html")
+      const index = await fs.promises.readFile(file, "utf8")
       for (const [route, page] of Object.keys(PAGES).map(page => [page, page]).concat(Object.entries(PAGE_ALIASES))) {
-        await fs.promises.writeFile(path.join(outDir, `${route}.html`), pageHtml(index, page, "https://horizonwayfind.ing"))
+        const app = ROUTE_SCREENS[route] ? await renderPage(ROUTE_SCREENS[route], { counts: SPHERE_COUNTS }) : ""
+        await fs.promises.writeFile(path.join(outDir, `${route}.html`), pageHtml(index, page, LIVE_SITE, {}, app))
       }
-      await prerenderHome(config.root, outDir)
+      if (!index.includes(`<div id="app"></div>`)) {
+        throw new Error("index.html has no empty #app to put the rendered home page in")
+      }
+      const home = await renderPage("home", { counts: SPHERE_COUNTS })
+      await fs.promises.writeFile(file, index.replace(`<div id="app"></div>`, () => `<div id="app">${home}</div>`))
     }
   }
 }
@@ -182,7 +181,7 @@ function readOnlyApi() {
 
 export default defineConfig({
   plugins: [reloadWebGL(), vue(), minifyJson(), pageStubs(), readOnlyApi()],
-  define: { __SPHERE_COUNT__: SPHERE_COUNT },
+  define: { __SPHERE_COUNTS__: SPHERE_COUNTS },
   css: { postcss: { plugins: [hoverOnly()] } },
   server: { host: "127.0.0.1", port: 9123, strictPort: true, proxy: { "/api": { target: LIVE_SITE, changeOrigin: true } } }
 })
