@@ -5,8 +5,8 @@
   import DailyGraph from "./DailyGraph.vue"
   import MenuScreen from "./MenuScreen.vue"
 
-  const props = defineProps({ visible: Boolean, ready: Boolean, today: Object, focus: Object, results: Object, progress: Array, history: Array, now: Number, max: Number })
-  const emit = defineEmits(["play", "replay", "open", "today"])
+  const props = defineProps({ visible: Boolean, ready: Boolean, today: Object, focus: Object, results: Object, progress: Array, finished: Array, history: Array, now: Number, max: Number })
+  const emit = defineEmits(["play", "replay", "open", "today", "results"])
   const picked = ref(null)
   const shown = computed(() => props.focus && props.focus.day !== props.today?.day ? props.focus : null)
   const day = computed(() => shown.value?.day ?? props.today?.day ?? null)
@@ -68,6 +68,7 @@
       </div>
       <DailyGraph v-if="result" class="graph" :spread="result.spread" :score="result.score" :max="max" :percentile="result.percentile" ready />
       <div class="button-row">
+        <button v-if="finished.includes(day)" class="action" type="button" :disabled="!ready" @click="emit('results', day)">View results<ArrowIcon /></button>
         <button v-if="shown" class="action" :class="{ secondary: result }" type="button" :disabled="!ready || !shown.seed" @click="emit('replay', shown)">{{ playLabel(day, result) }}<ArrowIcon /></button>
         <button v-else class="action" :class="{ secondary: result }" type="button" :disabled="!ready || !today" @click="emit('play')">{{ playLabel(day, result) }}<ArrowIcon /></button>
         <button v-if="shown" class="secondary action" type="button" @click="emit('today')">Today's daily</button>

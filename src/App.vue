@@ -139,6 +139,7 @@ const clockNow = ref(Date.now())
 const dailyHistory = ref(null)
 const dailyFocus = ref(null)
 const dailyGames = ref(readJson(DAILY_GAMES) || {})
+const dailyFinished = computed(() => Object.keys(dailyGames.value).filter(day => dailyGames.value[day].state === "summary"))
 const dailyProgress = computed(() => Object.keys(dailyGames.value).filter(day => dailyGames.value[day].state !== "summary" && dailyGames.value[day].results.length))
 const dailyCard = computed(() => daily.value ? { title: dayLabel(daily.value.day), played: Boolean(dailyResults.value[daily.value.day]) } : null)
 const atlasPicked = ref(null)
@@ -357,6 +358,12 @@ async function playDaily() {
     return
   }
   startDaily(today.day, today.seed, !dailyResults.value[today.day])
+}
+
+function openDailyResults(day) {
+  const saved = dailyGames.value[day]
+  enter("game", gameUrl(saved))
+  restoreGame(saved)
 }
 
 function startDaily(day, seed, scored = false) {
@@ -1112,8 +1119,8 @@ function saveGame() {
   if (history.state?.screen === "game" && sameGame(snapshot, gameParams())) {
     history.replaceState(Object.assign({}, history.state, { saved: snapshot }), "")
   }
-  if (game.daily && game.daily === todayUtc()) {
-    dailyGames.value = { [game.daily]: snapshot }
+  if (game.daily && (game.dailyScored || dailyGames.value[game.daily]?.id === game.id)) {
+    dailyGames.value = Object.fromEntries(Object.entries(Object.assign({}, dailyGames.value, { [game.daily]: snapshot })).sort(([a], [b]) => b.localeCompare(a)).slice(0, DAILY_KEEP))
     writeStore(DAILY_GAMES, JSON.stringify(dailyGames.value))
   }
 }
@@ -1878,7 +1885,7 @@ onBeforeUnmount(() => {
   <GamesScreen :visible="isMenu && !challenge && choosing && !(pickingAreas && phone)" back @back="goBack" :phone="phone" @customise="goTo('areas')" :ready="canPlay" :counts="counts" :location-counts="locationCounts" :available="choices.length" :games="games" :preview="previewGame" :lit="litAreas" :lit-tribes="litTribes" :tribe-areas="tribeAreas" :frames="tribeFrames" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" :seed="seedInput" :seed-error="seedError" @games="setGames" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" @seed="openChallenge" />
   <AreasScreen :visible="isMenu && !challenge && choosing && pickingAreas && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :location-counts="locationCounts" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" />
   <ScoresScreen :visible="isMenu && !challenge && scoresPage" back @back="goBack" :groups="breakdown" @best="viewBest" @replay="replay" />
-  <DailyScreen :visible="isMenu && !challenge && dailyPage" back @back="goBack" :ready="canPlay" :today="daily" :focus="dailyFocus" :results="dailyResults" :progress="dailyProgress" :history="dailyHistory" :now="clockNow" :max="ROUNDS * MAX_POINTS" @play="playDaily" @replay="row => startDaily(row.day, row.seed)" @open="openDaily" @today="goTo('daily')" />
+  <DailyScreen :visible="isMenu && !challenge && dailyPage" back @back="goBack" :ready="canPlay" :today="daily" :focus="dailyFocus" :results="dailyResults" :progress="dailyProgress" :finished="dailyFinished" :history="dailyHistory" :now="clockNow" :max="ROUNDS * MAX_POINTS" @play="playDaily" @replay="row => startDaily(row.day, row.seed)" @open="openDaily" @today="goTo('daily')" @results="openDailyResults" />
   <SetupScreen :visible="isMenu && !challenge && setup && !(customising && phone)" back @back="goBack" :ready="canPlay" :scored="scored" :available="choices.length" :rounds="roundCount" :games="chosenGames" :mode="mode" :custom-rules="customRules" :best="best" :last="last" :average="average" :phone="phone" :time="timeLimit" @start="newGame" @mode="setMode" @rule="setRule" @time="setTimeLimit" @customise="goTo('customise')" />
   <CustomiseScreen :visible="isMenu && !challenge && setup && customising && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :rounds="roundCount" :custom-rules="customRules" @start="newGame" @rule="setRule" />
   <RoundIntro :visible="intro" :number="status.index" :count="status.count" :progress="status.progress" :label="status.label" :tip="status.tip" :mode="gameMode" :time="gameTime" :countdown="status.countdown" :steps="COUNTDOWN" :waiting="status.waiting" :held="status.held" @begin="startHeld" />
