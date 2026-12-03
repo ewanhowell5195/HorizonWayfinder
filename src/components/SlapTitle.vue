@@ -1,13 +1,20 @@
 <script setup>
-import { ref, watch } from "vue"
+import { inject, ref, watch } from "vue"
 
 const props = defineProps({ visible: Boolean, text: String })
+const firstLoad = inject("firstLoad", ref(false))
 
-function between(min, max) {
-  return min + Math.random() * (max - min)
+function seeded(seed) {
+  return () => {
+    seed = seed + 0x6d2b79f5 | 0
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed)
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t
+    return ((t ^ t >>> 14) >>> 0) / 4294967296
+  }
 }
 
-function scatterLetters() {
+function scatterLetters(random) {
+  const between = (min, max) => min + random() * (max - min)
   return Array.from(props.text).map((char, n) => {
     const angle = between(0, Math.PI * 2)
     const distance = between(0.15, 0.6)
@@ -23,11 +30,11 @@ function scatterLetters() {
   })
 }
 
-const pieces = ref(scatterLetters())
+const pieces = ref(scatterLetters(firstLoad.value ? seeded(1) : Math.random))
 
 watch(() => props.visible, visible => {
-  if (visible) {
-    pieces.value = scatterLetters()
+  if (visible && !firstLoad.value) {
+    pieces.value = scatterLetters(Math.random)
   }
 })
 </script>

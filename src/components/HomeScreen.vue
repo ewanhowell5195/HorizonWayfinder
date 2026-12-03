@@ -5,7 +5,7 @@ import HomeAbout from "./HomeAbout.vue"
 import MenuScreen from "./MenuScreen.vue"
 import SlapTitle from "./SlapTitle.vue"
 
-const props = defineProps({ visible: Boolean, count: Number, found: Number, ready: Boolean, best: Number, last: Number, average: Number, daily: Object })
+const props = defineProps({ visible: Boolean, prerendered: Boolean, count: Number, found: Number, ready: Boolean, best: Number, last: Number, average: Number, daily: Object })
 const emit = defineEmits(["play", "daily", "atlas", "fold", "scores", "privacy"])
 const played = computed(() => props.best !== null && props.best !== undefined)
 
@@ -38,7 +38,7 @@ function play() {
       <li><em>03</em><strong>Score</strong><span>Up to 5,000 points a round. Closer scores more.</span></li>
     </ol>
     <template #bottom>
-      <footer class="home-bottom rise" style="--i: 6">
+      <footer class="home-bottom rise" :class="{ pending: prerendered }" style="--i: 6">
         <button class="stat-row scores-link" type="button" :disabled="!played" :title="played ? 'All scores' : null" @click="emit('scores')">
           <span class="stat-block"><small class="label">Best score</small><strong>{{ bestLabel }}</strong></span>
           <span class="stat-block"><small class="label">Last game</small><strong>{{ lastLabel }}</strong></span>
@@ -132,6 +132,10 @@ function play() {
 .home-bottom {
   display: flex;
   align-items: flex-end;
+}
+
+.home-bottom.pending strong {
+  visibility: hidden;
 }
 
 .scores-link {

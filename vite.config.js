@@ -8,6 +8,7 @@ import { PAGES, PAGE_ALIASES, challengeDetail, dailyDetail, pageFor, pageHtml, r
 // the routes with a file in functions/
 const CHALLENGE_ROUTES = ["challenge", "game"]
 const LIVE_SITE = "https://horizonwayfind.ing"
+const SPHERE_COUNT = Object.values(JSON.parse(await fs.promises.readFile(path.join(import.meta.dirname, "public", "photospheres", "photospheres.json"), "utf8"))).reduce((sum, game) => sum + Object.keys(game).length, 0)
 
 function minifyJson() {
   let outDir
@@ -32,8 +33,7 @@ async function prerenderHome(root, outDir) {
   await build({ root, configFile: false, logLevel: "warn", plugins: [vue()], build: { ssr: "src/prerender.js", outDir: server, emptyOutDir: true, copyPublicDir: false } })
   try {
     const { renderHome } = await import(pathToFileURL(path.join(server, "prerender.js")).href)
-    const spheres = JSON.parse(await fs.promises.readFile(path.join(root, "public", "photospheres", "photospheres.json"), "utf8"))
-    const html = await renderHome(Object.values(spheres).reduce((sum, game) => sum + Object.keys(game).length, 0))
+    const html = await renderHome(SPHERE_COUNT)
     const file = path.join(outDir, "index.html")
     const index = await fs.promises.readFile(file, "utf8")
     if (!index.includes(`<div id="app"></div>`)) {
@@ -182,6 +182,7 @@ function readOnlyApi() {
 
 export default defineConfig({
   plugins: [reloadWebGL(), vue(), minifyJson(), pageStubs(), readOnlyApi()],
+  define: { __SPHERE_COUNT__: SPHERE_COUNT },
   css: { postcss: { plugins: [hoverOnly()] } },
   server: { host: "127.0.0.1", port: 9123, strictPort: true, proxy: { "/api": { target: LIVE_SITE, changeOrigin: true } } }
 })

@@ -1,12 +1,14 @@
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref } from "vue"
+import { inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import ArrowIcon from "./ArrowIcon.vue"
 
 const SCROLL_FADE_PX = 40
 const COMPACT_MS = 450
 
-defineProps({ visible: Boolean, width: Number, back: Boolean })
+const props = defineProps({ visible: Boolean, width: Number, back: Boolean })
 const emit = defineEmits(["fold", "back"])
+const firstLoad = inject("firstLoad", ref(false))
+const instant = ref(props.visible && firstLoad.value)
 const fade = ref(0)
 const scrolledPx = ref(0)
 const compact = ref(false)
@@ -78,6 +80,12 @@ function fit() {
   }
 }
 
+watch(() => props.visible, visible => {
+  if (visible) {
+    instant.value = firstLoad.value
+  }
+})
+
 onMounted(() => {
   observer = new ResizeObserver(fit)
   observer.observe(section.value)
@@ -88,7 +96,7 @@ onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
-  <section ref="section" class="screen" :class="{ visible, compact, scrolls: $slots.after, faded: fade > 0 }" :style="{ '--fade': fade, '--scrolled': `${scrolledPx}px` }" @scroll="scrolled">
+  <section ref="section" class="screen" :class="{ visible, instant, compact, scrolls: $slots.after, faded: fade > 0 }" :style="{ '--fade': fade, '--scrolled': `${scrolledPx}px` }" @scroll="scrolled">
     <div ref="fold" class="screen-fold">
       <header class="screen-top">
         <span class="mark mark-slot" aria-hidden="true"><i class="mark-emblem"></i>Horizon Wayfinder</span>

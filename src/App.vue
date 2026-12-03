@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, watchEffect } from "vue"
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch, watchEffect } from "vue"
 import AtlasScreen from "./components/AtlasScreen.vue"
 import LoadingEmblem from "./components/LoadingEmblem.vue"
 import ChallengeScreen from "./components/ChallengeScreen.vue"
@@ -7,6 +7,7 @@ import DailyScreen from "./components/DailyScreen.vue"
 import GameHud from "./components/GameHud.vue"
 import GuessPanel from "./components/GuessPanel.vue"
 import HomeScreen from "./components/HomeScreen.vue"
+import MenuMark from "./components/MenuMark.vue"
 import MapView from "./components/MapView.vue"
 import PhotoSphere from "./components/PhotoSphere.vue"
 import ScoreReveal from "./components/ScoreReveal.vue"
@@ -41,6 +42,7 @@ const SEPARATE_PIECE = "hfw-east"
 const QUIET_MS = 700
 const MAP_DELAY_MS = 1200
 const SWAP_FADE_MS = 200
+const SPHERE_COUNT = __SPHERE_COUNT__
 const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", setup: "setup", customise: "setup", challenge: "challenge", game: "game", atlas: "map", daily: "daily", results: "results", privacy: "privacy" }
 const FOUND = "found"
 const MAP_TAB = "atlasTab"
@@ -117,6 +119,8 @@ const swapped = ref(false)
 const restoring = ref(false)
 const resuming = ref(false)
 const booting = ref(true)
+const firstLoad = ref(true)
+provide("firstLoad", firstLoad)
 const swapFading = ref(false)
 const pool = ref([])
 const mapsReady = ref(false)
@@ -161,7 +165,7 @@ const atlasSort = ref(readStore(MAP_SORT) || "newest")
 const atlasClick = ref(readStore(MAP_CLICK) === "heatmap" ? "heatmap" : "open")
 const homeFold = ref(Infinity)
 const menuMark = ref(null)
-const markPush = computed(() => menuMark.value ? Math.min(homeFold.value - menuMark.value.offsetTop - menuMark.value.offsetHeight, 0) : 0)
+const markPush = computed(() => menuMark.value ? Math.min(homeFold.value - menuMark.value.$el.offsetTop - menuMark.value.$el.offsetHeight, 0) : 0)
 if (seedInput.value && !challenge.value) {
   seedError.value = "That seed doesn't look right. Check it was copied in full."
 }
@@ -2018,6 +2022,7 @@ onMounted(async () => {
   privacyPage.value = history.state.screen === "privacy"
   atlas.value = history.state.screen === "atlas"
   booting.value = false
+  nextTick(() => firstLoad.value = false)
   poolLoading = loadPool()
   if (sharedView) {
     openView({ atlas: sharedView })
@@ -2190,13 +2195,11 @@ onBeforeUnmount(() => {
       <button v-else class="secondary" type="button" @click="leaveView">{{ atlas ? "Back to the map" : "Back to results" }}</button>
     </div>
   </Transition>
-  <div ref="menuMark" class="menu-mark" :class="{ shown: markShown, stacked: isRound && phone, over: isRound, 'out-of-view': clearView }" :style="{ translate: homeShown && markPush ? `0 ${markPush}px` : null }">
-    <a class="mark" :href="homeShown ? null : '/'" :title="homeShown ? null : 'Main menu'" @click.exact="markClick"><i class="mark-emblem"></i><span class="mark-text">Horizon Wayfinder</span></a>
-  </div>
+  <MenuMark ref="menuMark" :home="homeShown" :class="{ shown: markShown, instant: firstLoad, stacked: isRound && phone, over: isRound, 'out-of-view': clearView }" :style="{ translate: homeShown && markPush ? `0 ${markPush}px` : null }" @mark="markClick" />
   <SlideBackdrop ref="backdrop" :active="((isMenu && !atlas && !resultsGate) || intro) && !restoring && !booting" :timer="isMenu && !atlas && !resultsGate && !restoring && !booting" :caption="!choosing" :dock="homeShown" />
   <AtlasScreen :visible="isMenu && atlas && !viewing" :ready="atlasReady" :found="foundRounds.length" :total="pool.length" :dev="devMode" :tab="mapTab" :list-tab="listTab" :rows="atlasRows" :picked="atlasPicked" :hovered="atlasHovered" :sort="atlasSort" :click-mode="atlasClick" @tab="setMapTab" @sort="setAtlasSort" @click-mode="setAtlasClick" @pick="pickAtlasRow" @hover="name => atlasHovered = name" @view="openView({ atlas: atlasPicked })" />
   <ChallengeScreen :visible="isMenu && Boolean(challenge) && !booting && !restoring" :ready="canPlay" :rules="challenge?.seed.rules" :games="challenge?.seed.games" :rounds="challenge?.seed.rounds.length || 0" :time="challenge?.seed.time || 0" :score="challenge?.score" :error="seedError" @play="playChallenge" />
-  <HomeScreen :visible="homeShown" :count="pool.length" :found="found.size" :ready="canPlay" :best="overall.best" :last="overall.last" :average="overall.average" :daily="dailyCard" @play="goGames" @daily="goTo('daily')" @scores="goTo('scores')" @privacy="goTo('privacy')" @atlas="goAtlas" @fold="bottom => homeFold = bottom" />
+  <HomeScreen :visible="homeShown" :count="pool.length || SPHERE_COUNT" :found="found.size" :ready="canPlay" :best="overall.best" :last="overall.last" :average="overall.average" :daily="dailyCard" @play="goGames" @daily="goTo('daily')" @scores="goTo('scores')" @privacy="goTo('privacy')" @atlas="goAtlas" @fold="bottom => homeFold = bottom" />
   <GamesScreen :visible="isMenu && !challenge && choosing && !(pickingAreas && phone)" back @back="goBack" :phone="phone" @customise="goTo('areas')" :ready="canPlay" :counts="counts" :location-counts="locationCounts" :available="choices.length" :games="games" :preview="previewGame" :lit="litAreas" :lit-tribes="litTribes" :tribe-areas="tribeAreas" :frames="tribeFrames" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" :seed="seedInput" :seed-error="seedError" @games="setGames" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" @seed="openChallenge" />
   <AreasScreen :visible="isMenu && !challenge && choosing && pickingAreas && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :location-counts="locationCounts" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" />
   <ScoresScreen :visible="isMenu && !challenge && scoresPage" back @back="goBack" :groups="breakdown" @best="viewBest" @replay="replay" />

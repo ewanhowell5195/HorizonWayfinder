@@ -77,6 +77,8 @@ export async function createBackdrop(canvas, { onSlide, onFog, fogTop, fogRight 
   if (!gl) {
     throw new Error("WebGL2 is not available in this browser.")
   }
+  gl.clearColor(FOG_COLOR[0], FOG_COLOR[1], FOG_COLOR[2], 1)
+  gl.clear(gl.COLOR_BUFFER_BIT)
   const anisotropy = gl.getExtension("EXT_texture_filter_anisotropic")
 
   function compile(type, source) {

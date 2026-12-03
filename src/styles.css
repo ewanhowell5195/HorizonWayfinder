@@ -377,6 +377,22 @@ a.mark[href]:hover {
   transition: opacity 0.5s ease;
 }
 
+.menu-mark.instant {
+  transition: none;
+}
+
+.prerendered::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: var(--bg);
+}
+
+.no-prerender .prerendered {
+  display: none;
+}
+
 .menu-mark .mark {
   pointer-events: auto;
 }
@@ -464,6 +480,10 @@ a.mark[href]:hover {
 .screen.visible .rise {
   animation: rise 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   animation-delay: calc(var(--i, 0) * 90ms + 150ms);
+}
+
+.screen.instant.visible {
+  transition: none;
 }
 
 .screen-top {

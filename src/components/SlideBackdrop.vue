@@ -1,8 +1,9 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from "vue"
+import { inject, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { SLIDE_MS, createBackdrop } from "../lib/backdrop.js"
 
 const props = defineProps({ active: Boolean, timer: Boolean, caption: { type: Boolean, default: true }, dock: Boolean })
+const firstLoad = inject("firstLoad", ref(false))
 const canvas = ref(null)
 const game = ref("")
 const label = ref("Screenshot")
@@ -58,7 +59,7 @@ defineExpose({
 </script>
 
 <template>
-  <div class="backdrop" :class="{ shown: active }">
+  <div class="backdrop" :class="{ shown: active, instant: firstLoad }">
     <canvas ref="canvas"></canvas>
     <Teleport to="#home-credit" defer :disabled="!dock">
       <div class="credit" :class="{ hidden: !caption, docked: dock }">
@@ -86,6 +87,10 @@ defineExpose({
   opacity: 1;
   visibility: visible;
   transition: opacity 0.6s ease;
+}
+
+.backdrop.instant {
+  transition: none;
 }
 
 canvas {
