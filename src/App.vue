@@ -1572,7 +1572,7 @@ async function showSummary(record = true) {
     writeStore(key("scoreSum"), (storedScore(key("scoreSum")) || 0) + game.total)
     refreshScores()
   }
-  summary.value = { seed: game.seed, total: game.total, max: game.rounds.length * MAX_POINTS, results: game.results.map(entry => ({ distance: distanceLabel(entry), score: entry.score })), animate: true, settled: false, daily: null, share: null }
+  summary.value = { seed: game.seed, total: game.total, max: game.rounds.length * MAX_POINTS, results: game.results.map(entry => ({ distance: distanceLabel(entry), score: entry.score })), animate: true, settled: false, daily: null, share: null, shared: Boolean(game.shared) }
   replaceScreen("results", resultsUrl(game))
   summary.value.share = { results: location.origin + resultsUrl(game), challenge: game.daily ? `${location.origin}${import.meta.env.BASE_URL}${dailyPath(game.daily, game.total)}` : seedLink(game.seed, game.total) }
   if (game.daily) {
@@ -2003,7 +2003,7 @@ onBeforeUnmount(() => {
   </Transition>
   <ResultsGate v-if="resultsGate" @show="showSharedResults" @play="playSharedFirst" />
   <Transition name="card">
-    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :max="summary.max" :mode="gameMode" :share="summary.share" :daily="summary.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; openView({ round: index }) }" />
+    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :max="summary.max" :mode="gameMode" :share="summary.share" :shared="summary.shared" :daily="summary.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; openView({ round: index }) }" />
   </Transition>
   <Transition name="card">
     <div v-if="viewing && !viewing.loading && (phase !== `result` || atlas)" class="panel viewing">

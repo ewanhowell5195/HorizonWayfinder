@@ -33,7 +33,7 @@ function rayGradient() {
   return `conic-gradient(${stops.join(", ")})`
 }
 
-const props = defineProps({ results: Array, total: Number, max: Number, mode: String, share: Object, daily: Object, animate: Boolean })
+const props = defineProps({ results: Array, total: Number, max: Number, mode: String, share: Object, shared: Boolean, daily: Object, animate: Boolean })
 const emit = defineEmits(["menu", "again", "view", "settled"])
 const playing = props.animate
 const shown = ref(playing ? 0 : props.total)
@@ -169,7 +169,7 @@ defineExpose({ room })
           </div>
           <div class="actions button-row bright">
             <button class="secondary" type="button" @click="emit('menu')">Menu</button>
-            <button type="button" @click="emit('again')">{{ daily ? "New game" : "Play again" }}</button>
+            <button type="button" @click="emit('again')">{{ daily || shared ? "New game" : "Play again" }}</button>
           </div>
         </div>
       </div>
