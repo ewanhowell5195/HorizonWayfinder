@@ -71,6 +71,7 @@ const REVEAL_COUNT_DELAY_MS = 1000
 const REVEAL_COUNT_MS = 1600
 const REVEAL_DOCK_MS = 3000
 const SAVED_GAME = "savedGame"
+const REVEALED_GAMES = "revealedGames"
 // the <title> in index.html
 const HOME_TITLE = "Horizon Wayfinder · A GeoGuessr Style Game for Horizon"
 const GAME_SUFFIXES = { both: "", hzd: "ZeroDawn", hfw: "ForbiddenWest" }
@@ -698,7 +699,7 @@ function replaceScreen(screen, url = screenUrl(screen)) {
 function show(screen) {
   resultsGate.value = null
   if (screen === "results") {
-    if (game?.state === "summary" && paused && location.pathname + location.search === resultsUrl(game)) {
+    if (game?.state === "summary" && location.pathname + location.search === resultsUrl(game)) {
       resumeGame()
     } else {
       openResults()
@@ -1157,8 +1158,8 @@ function savedGame(params) {
   }
 }
 
-async function restoreGame(saved) {
-  restoring.value = true
+async function restoreGame(saved, { smooth = false } = {}) {
+  restoring.value = !smooth
   paused = null
   challenge.value = null
   setup.value = false
@@ -1188,14 +1189,20 @@ async function restoreGame(saved) {
     return
   }
   backdrop.value.cycle(false)
-  mapWaiting.value = true
+  if (smooth) {
+    summary.value = null
+    phase.value = game.state
+  }
+  mapWaiting.value = !smooth
   await loadMaps()
   showLocations(game)
   restoring.value = false
   const entries = game.state === "result" ? [game.results[game.index]] : game.results
   phase.value = game.state
-  bigmap.value.fit(entries.flatMap(entry => [entry.guess, entry.answer]).filter(Boolean), { snap: true })
-  await Promise.race([bigmap.value.whenReady(), wait(MAP_READY_TIMEOUT_MS)])
+  bigmap.value.fit(entries.flatMap(entry => [entry.guess, entry.answer]).filter(Boolean), { snap: !smooth })
+  if (!smooth) {
+    await Promise.race([bigmap.value.whenReady(), wait(MAP_READY_TIMEOUT_MS)])
+  }
   mapWaiting.value = false
   if (game.state === "result") {
     await showResult(game.results[game.index], true)
@@ -1354,7 +1361,9 @@ async function resultsSnapshot() {
   await loadMaps()
   const results = rounds.map((round, n) => scoreGuess(round, guesses[n]).entry)
   const played = Boolean(day && dailyResults.value[day]) || rounds.every(round => found.value.has(round.name))
+  const revealed = readJson(REVEALED_GAMES) || []
   return {
+    gated: !played && !revealed.includes(revealKey(day, seed.code)),
     id: Math.random().toString(36).slice(2, 8),
     seed: seed.code,
     rules: seed.rules,
@@ -1397,10 +1406,14 @@ async function openResults() {
     show("home")
     return
   }
-  if (snapshot.shared) {
+  if (snapshot.gated) {
     clearMarkers()
     bigmap.value.setLines([])
     bigmap.value.fit(null, { snap: true, game: snapshot.games === "both" ? null : snapshot.games })
+    await Promise.race([bigmap.value.whenReady(), wait(MAP_READY_TIMEOUT_MS)])
+    if (token !== resultsToken) {
+      return
+    }
     restoring.value = false
     resultsGate.value = snapshot
     return
@@ -1408,10 +1421,16 @@ async function openResults() {
   restoreGame(snapshot)
 }
 
+function revealKey(day, seed) {
+  return day ? `daily:${day}` : seed
+}
+
 function showSharedResults() {
   const snapshot = resultsGate.value
+  const revealed = readJson(REVEALED_GAMES) || []
+  writeStore(REVEALED_GAMES, JSON.stringify([revealKey(snapshot.daily, snapshot.seed)].concat(revealed.filter(key => key !== revealKey(snapshot.daily, snapshot.seed)))))
   resultsGate.value = null
-  restoreGame(snapshot)
+  restoreGame(snapshot, { smooth: true })
 }
 
 function playSharedFirst() {
