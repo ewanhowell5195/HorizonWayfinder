@@ -18,6 +18,7 @@ import SetupScreen from "./components/SetupScreen.vue"
 import ScoresScreen from "./components/ScoresScreen.vue"
 import CustomiseScreen from "./components/CustomiseScreen.vue"
 import FinalResults from "./components/FinalResults.vue"
+import ResultsGate from "./components/ResultsGate.vue"
 import { MAX_POINTS, ROUNDS, distanceLabel, formatDistance, points, readStore, shuffle, wait, writeStore } from "./lib/game.js"
 import { cauldronFor, loadCard } from "./lib/cauldrons.js"
 import { answerMarker, devMarker, pin } from "./lib/markers.js"
@@ -30,6 +31,7 @@ import { decodeScore, decodeSeed, encodeSeed, randomCode, seededRandom, seedLink
 import { useMedia } from "./lib/media.js"
 import { pickView } from "./lib/view.js"
 import { dailyDay, dailyNumber, dailyPath, dayLabel, fetchDaily, fetchDailyHistory, postDaily, todayUtc } from "./lib/daily.js"
+import { decodeGuesses, guessCode, resultsPath } from "./lib/results.js"
 
 const COUNTDOWN = 3
 const SEPARATE_PIECE = "hfw-east"
@@ -37,7 +39,7 @@ const SEPARATE_PIECE = "hfw-east"
 const QUIET_MS = 700
 const MAP_DELAY_MS = 1200
 const SWAP_FADE_MS = 200
-const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", setup: "setup", customise: "setup", challenge: "challenge", game: "game", atlas: "map", daily: "daily" }
+const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", setup: "setup", customise: "setup", challenge: "challenge", game: "game", atlas: "map", daily: "daily", results: "results" }
 const FOUND = "found"
 const MAP_TAB = "atlasTab"
 const DAILY_RESULTS = "dailyResults"
@@ -139,7 +141,8 @@ const clockNow = ref(Date.now())
 const dailyHistory = ref(null)
 const dailyFocus = ref(null)
 const dailyGames = ref(readJson(DAILY_GAMES) || {})
-const dailyFinished = computed(() => Object.keys(dailyGames.value).filter(day => dailyGames.value[day].state === "summary"))
+const dailyFinished = computed(() => Object.keys(dailyResults.value).filter(day => dailyResults.value[day].g))
+const resultsGate = ref(null)
 const dailyProgress = computed(() => Object.keys(dailyGames.value).filter(day => dailyGames.value[day].state !== "summary" && dailyGames.value[day].results.length))
 const dailyCard = computed(() => daily.value ? { title: dayLabel(daily.value.day), played: Boolean(dailyResults.value[daily.value.day]) } : null)
 const atlasPicked = ref(null)
@@ -276,7 +279,7 @@ function goGames() {
 }
 
 function saveDailyResult(day, result) {
-  const kept = Object.entries(Object.assign({}, dailyResults.value, { [day]: result })).sort(([a], [b]) => b.localeCompare(a)).slice(0, DAILY_KEEP)
+  const kept = Object.entries(Object.assign({}, dailyResults.value, { [day]: result })).sort(([a], [b]) => b.localeCompare(a))
   dailyResults.value = Object.fromEntries(kept)
   writeStore(DAILY_RESULTS, JSON.stringify(dailyResults.value))
 }
@@ -360,12 +363,6 @@ async function playDaily() {
   startDaily(today.day, today.seed, !dailyResults.value[today.day])
 }
 
-function openDailyResults(day) {
-  const saved = dailyGames.value[day]
-  enter("game", gameUrl(saved))
-  restoreGame(saved)
-}
-
 function startDaily(day, seed, scored = false) {
   const saved = savedGame({ daily: day })
   if (saved && saved.state !== "summary") {
@@ -376,10 +373,10 @@ function startDaily(day, seed, scored = false) {
   playSeed(seed, { daily: day, dailyScored: scored })
 }
 
-function submitDaily(day, score) {
-  saveDailyResult(day, { score, percentile: null, players: null, average: null, spread: null })
+function submitDaily(day, score, g) {
+  saveDailyResult(day, { score, g, percentile: null, players: null, average: null, spread: null })
   postDaily(day, score).then(({ percentile, players, average, spread }) => {
-    const result = { score, percentile, players, average, spread }
+    const result = { score, g, percentile, players, average, spread }
     saveDailyResult(day, result)
     if (summary.value?.daily?.day === day) {
       summary.value.daily = Object.assign({}, summary.value.daily, result, { state: "scored" })
@@ -699,6 +696,16 @@ function replaceScreen(screen, url = screenUrl(screen)) {
 }
 
 function show(screen) {
+  resultsGate.value = null
+  if (screen === "results") {
+    if (game?.state === "summary" && paused && location.pathname + location.search === resultsUrl(game)) {
+      resumeGame()
+    } else {
+      openResults()
+    }
+    return
+  }
+  resultsToken++
   if (screen === "game") {
     const params = gameParams()
     if (game && sameGame(game, params)) {
@@ -1107,6 +1114,7 @@ function gameSnapshot() {
     spent: clockSpent(),
     daily: game.daily,
     dailyScored: game.dailyScored,
+    shared: game.shared,
     rounds: game.rounds.map(({ name, game: which, x, y, z, code }) => ({ name, game: which, x, y, z, code }))
   }
 }
@@ -1157,7 +1165,7 @@ async function restoreGame(saved) {
   choosing.value = false
   dailyPage.value = false
   scoresPage.value = false
-  game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(saved.rules), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, spent: saved.spent || 0, daily: saved.daily || null, dailyScored: Boolean(saved.dailyScored) }
+  game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(saved.rules), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, spent: saved.spent || 0, daily: saved.daily || null, dailyScored: Boolean(saved.dailyScored), shared: Boolean(saved.shared) }
   gameRules.value = game.rules
   gameTime.value = game.time
   status.index = game.index + 1
@@ -1294,16 +1302,129 @@ async function submitGuess() {
     return
   }
   const round = game.rounds[game.index]
+  const { entry, spot } = scoreGuess(round, { x: game.guess.x, y: game.guess.y })
+  if (!found.value.has(round.name)) {
+    recordGuess(round.name, { score: entry.score, game: spot.layer.game, x: Math.round(spot.worldX * 10) / 10, y: Math.round(spot.worldY * 10) / 10 })
+  }
+  await finishRound(round, entry)
+}
+
+function scoreGuess(round, guess) {
   const answer = bigmap.value.place(round.game, round.x, round.y)
-  const guess = { x: game.guess.x, y: game.guess.y }
+  if (!guess) {
+    return { entry: { guess: null, answer: { x: answer.x, y: answer.y }, metres: null, miss: "Out of time", score: 0 }, spot: null }
+  }
   const spot = bigmap.value.locate(guess.x, guess.y)
   const miss = spot.layer.game !== round.game ? "Wrong game" : spot.layer.id !== answer.layer.id && (spot.layer.id === SEPARATE_PIECE || answer.layer.id === SEPARATE_PIECE) ? "Too far away" : null
   const metres = miss ? null : Math.hypot(spot.worldX - round.x, spot.worldY - round.y)
-  const score = miss ? 0 : points(metres, round.game)
-  if (!found.value.has(round.name)) {
-    recordGuess(round.name, { score, game: spot.layer.game, x: Math.round(spot.worldX * 10) / 10, y: Math.round(spot.worldY * 10) / 10 })
+  return { entry: { guess, answer: { x: answer.x, y: answer.y }, metres, miss, score: miss ? 0 : points(metres, round.game) }, spot }
+}
+
+function resultsUrl(finished) {
+  return import.meta.env.BASE_URL + resultsPath({ daily: finished.daily, seed: finished.seed, code: guessCode(finished.results), total: finished.total })
+}
+
+let resultsToken = 0
+
+async function resultsSnapshot() {
+  const params = new URLSearchParams(location.search)
+  const day = params.has("daily") ? dailyDay(Number(params.get("daily"))) : null
+  let code = params.get("seed")
+  if (params.has("daily")) {
+    if (!day) {
+      return null
+    }
+    const info = await fetchDaily(day)
+    if (info.day !== day) {
+      return null
+    }
+    code = info.seed
   }
-  await finishRound(round, { guess, answer: { x: answer.x, y: answer.y }, metres, miss, score })
+  const seed = decodeSeed(code)
+  const guesses = seed && decodeGuesses(params.get("g"), seed.rounds.length)
+  if (!guesses) {
+    return null
+  }
+  await loadPool()
+  const byName = new Map(pool.value.map(round => [round.name, round]))
+  if (seed.rounds.some(round => !byName.has(round.name))) {
+    return null
+  }
+  const rounds = seed.rounds.map(round => Object.assign({}, byName.get(round.name), { code: round.code }))
+  await loadMaps()
+  const results = rounds.map((round, n) => scoreGuess(round, guesses[n]).entry)
+  const played = Boolean(day && dailyResults.value[day]) || rounds.every(round => found.value.has(round.name))
+  return {
+    id: Math.random().toString(36).slice(2, 8),
+    seed: seed.code,
+    rules: seed.rules,
+    games: gamesOf(fullRules(seed.rules)),
+    index: rounds.length - 1,
+    total: results.reduce((sum, entry) => sum + entry.score, 0),
+    state: "summary",
+    results,
+    guess: null,
+    time: seed.time || 0,
+    spent: 0,
+    daily: day,
+    dailyScored: false,
+    shared: !played,
+    rounds: rounds.map(({ name, game: which, x, y, z, code: view }) => ({ name, game: which, x, y, z, code: view }))
+  }
+}
+
+async function openResults() {
+  const token = ++resultsToken
+  challenge.value = null
+  setup.value = false
+  choosing.value = false
+  dailyPage.value = false
+  scoresPage.value = false
+  atlas.value = false
+  restoring.value = true
+  let snapshot = null
+  try {
+    snapshot = await resultsSnapshot()
+  } catch (error) {
+    console.warn(error)
+  }
+  if (token !== resultsToken) {
+    return
+  }
+  if (!snapshot) {
+    restoring.value = false
+    replaceScreen("home")
+    show("home")
+    return
+  }
+  if (snapshot.shared) {
+    restoring.value = false
+    resultsGate.value = snapshot
+    return
+  }
+  restoreGame(snapshot)
+}
+
+function showSharedResults() {
+  const snapshot = resultsGate.value
+  resultsGate.value = null
+  restoreGame(snapshot)
+}
+
+function playSharedFirst() {
+  const snapshot = resultsGate.value
+  resultsGate.value = null
+  if (snapshot.daily) {
+    startDaily(snapshot.daily, snapshot.seed, snapshot.daily === todayUtc() && !dailyResults.value[snapshot.daily])
+  } else {
+    playSeed(snapshot.seed)
+  }
+}
+
+function openDailyResults(day) {
+  const result = dailyResults.value[day]
+  enter("results", import.meta.env.BASE_URL + resultsPath({ daily: day, code: result.g, total: result.score }))
+  show("results")
 }
 
 async function showResult(entry, animate = false) {
@@ -1448,16 +1569,18 @@ async function showSummary(record = true) {
     writeStore(key("scoreSum"), (storedScore(key("scoreSum")) || 0) + game.total)
     refreshScores()
   }
-  summary.value = { seed: game.seed, total: game.total, max: game.rounds.length * MAX_POINTS, results: game.results.map(entry => ({ distance: distanceLabel(entry), score: entry.score })), animate: true, settled: false, daily: null }
+  summary.value = { seed: game.seed, total: game.total, max: game.rounds.length * MAX_POINTS, results: game.results.map(entry => ({ distance: distanceLabel(entry), score: entry.score })), animate: true, settled: false, daily: null, share: null }
+  replaceScreen("results", resultsUrl(game))
+  summary.value.share = { results: location.origin + resultsUrl(game), challenge: game.daily ? `${location.origin}${import.meta.env.BASE_URL}${dailyPath(game.daily, game.total)}` : seedLink(game.seed, game.total) }
   if (game.daily) {
     const result = dailyResults.value[game.daily]
-    const state = game.dailyScored ? "working" : result?.score === game.total ? "scored" : "replay"
+    const state = game.shared ? "shared" : game.dailyScored ? "working" : result?.score === game.total ? "scored" : "replay"
     summary.value.daily = Object.assign({ day: game.daily, title: `Daily · ${dayLabel(game.daily)}`, state, score: game.total, result: result || null }, state === "scored" ? result : {})
     if (game.dailyScored) {
       game.dailyScored = false
       saveGame()
-      submitDaily(game.daily, game.total)
-    } else if (state === "replay") {
+      submitDaily(game.daily, game.total, guessCode(game.results))
+    } else if (state === "replay" || state === "shared") {
       const shown = summary.value
       fetchDaily(game.daily, game.total, { unsaved: true }).then(({ day, percentile, spread }) => {
         if (summary.value === shown && day === shown.daily.day) {
@@ -1682,9 +1805,20 @@ onMounted(async () => {
   window.addEventListener("popstate", onHistory)
   window.addEventListener("pagehide", saveOnLeave)
   let sharedView = null
+  for (const [day, saved] of Object.entries(dailyGames.value)) {
+    const result = dailyResults.value[day]
+    if (saved.state === "summary" && result && !result.g && result.score === saved.total) {
+      saveDailyResult(day, Object.assign({}, result, { g: guessCode(saved.results) }))
+    }
+  }
   const resumable = screenFromPath() === "game" && savedGame(gameParams())
+  const resultsLink = screenFromPath() === "results"
   if (resumable) {
     replaceScreen("game", location.href)
+    challenge.value = null
+    restoring.value = true
+  } else if (resultsLink) {
+    replaceScreen("results", location.href)
     challenge.value = null
     restoring.value = true
   } else if (dailyOfGameUrl()) {
@@ -1716,7 +1850,7 @@ onMounted(async () => {
   if (sharedView) {
     openView({ atlas: sharedView })
   }
-  if (!previewGame.value && !resumable) {
+  if (!previewGame.value && !resumable && !resultsLink) {
     backdrop.value.next()
     backdrop.value.cycle(true)
   }
@@ -1724,6 +1858,8 @@ onMounted(async () => {
   await backdrop.value.ready.catch(error => console.warn(error))
   if (resumable) {
     restoreGame(resumable)
+  } else if (resultsLink) {
+    openResults()
   }
   await wait(MAP_DELAY_MS)
   loadMaps()
@@ -1862,8 +1998,9 @@ onBeforeUnmount(() => {
   <Transition name="card">
     <ScoreReveal v-if="phase === `result` && result" ref="resultCard" :class="{ held: mapWaiting }" :key="result.key" :card="result.card" :score="result.shown" :distance="result.distance" :miss="result.miss" :last-round="result.lastRound" :docked="result.docked" :animate="result.animate" :snapped="Boolean(result.snapped)" :viewing="Boolean(viewing)" @next="next" @view="viewResult" @back="leaveView" />
   </Transition>
+  <ResultsGate v-if="resultsGate" @show="showSharedResults" @play="playSharedFirst" />
   <Transition name="card">
-    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :max="summary.max" :mode="gameMode" :seed="summary.seed" :daily="summary.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; openView({ round: index }) }" />
+    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :max="summary.max" :mode="gameMode" :share="summary.share" :daily="summary.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; openView({ round: index }) }" />
   </Transition>
   <Transition name="card">
     <div v-if="viewing && !viewing.loading && (phase !== `result` || atlas)" class="panel viewing">

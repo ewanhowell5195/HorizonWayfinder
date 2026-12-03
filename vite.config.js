@@ -3,7 +3,7 @@ import path from "node:path"
 import { pathToFileURL } from "node:url"
 import vue from "@vitejs/plugin-vue"
 import { build, defineConfig } from "vite"
-import { PAGES, PAGE_ALIASES, challengeDetail, dailyDetail, pageFor, pageHtml } from "./src/lib/pages.js"
+import { PAGES, PAGE_ALIASES, challengeDetail, dailyDetail, pageFor, pageHtml, resultsDetail } from "./src/lib/pages.js"
 
 // the routes with a file in functions/
 const CHALLENGE_ROUTES = ["challenge", "game"]
@@ -66,6 +66,10 @@ function pageStubs() {
           const origin = `${req.headers["x-forwarded-proto"] || "http"}://${req.headers["x-forwarded-host"] || req.headers.host}`
           if (number) {
             res.end(pageHtml(index, "daily", origin, dailyDetail(Number(number), req.url, origin)))
+            return
+          }
+          if (route === "results") {
+            res.end(pageHtml(index, "results", origin, resultsDetail(req.url.split("?")[1] ?? "", origin) ?? {}))
             return
           }
           const detail = CHALLENGE_ROUTES.includes(route) ? challengeDetail(req.url, origin) : null

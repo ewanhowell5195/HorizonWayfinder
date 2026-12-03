@@ -21,6 +21,13 @@ export const PAGES = {
     image: "social/daily.jpg",
     buttons: [["Play the Daily", "daily"], ["Play", "play"]]
   },
+  results: {
+    name: "Results",
+    description: "See every guess on the map, then play the same photospheres and try to beat it.",
+    image: "social/challenge.jpg",
+    buttons: [],
+    linked: false
+  },
   challenge: {
     name: "Challenge",
     description: "Play the same photospheres and try to beat their score.",
@@ -64,6 +71,26 @@ export function dailyDetail(number, search, origin) {
   }
 }
 
+export function resultsDetail(search, origin) {
+  const params = new URLSearchParams(search)
+  const number = /^\d+$/.test(params.get("daily") ?? "") ? Number(params.get("daily")) : null
+  const day = number === null ? null : dailyDay(number)
+  const seed = number === null ? decodeSeed(params.get("seed")) : null
+  if (!day && !seed) {
+    return null
+  }
+  const max = (seed ? seed.rounds.length : ROUNDS) * MAX_POINTS
+  const score = /^\d+$/.test(params.get("s") ?? "") && Number(params.get("s")) <= max ? Number(params.get("s")) : null
+  const url = `${origin}/results?${params}`
+  return {
+    name: day ? `Results · Daily · ${dayLabel(day)}` : "Results",
+    description: `${score === null ? "See" : `Scored ${score.toLocaleString("en")} out of ${max.toLocaleString("en")}. See`} every guess on the map, then try to beat it.`,
+    image: day ? "social/daily.jpg" : null,
+    url,
+    buttons: [["See the Results", url]]
+  }
+}
+
 function embedJson(json, title, url, description, imageUrl, buttons) {
   const embed = JSON.parse(json)
   embed.component.components = [
@@ -79,7 +106,7 @@ export function pageHtml(index, page, origin, detail = {}) {
   const description = detail.description ?? base.description
   const url = detail.url ?? (base.linked === false ? null : `${origin}/${page}`)
   const buttons = detail.buttons ?? base.buttons.map(([label, route]) => [label, `${origin}/${route}`])
-  const imageUrl = `${origin}/${base.image}`
+  const imageUrl = `${origin}/${detail.image ?? base.image}`
   const swaps = [
     [/<title>[^<]*<\/title>/, `<title>${title}</title>`],
     [/(<meta name="description" content=")[^"]*/, `$1${description}`],

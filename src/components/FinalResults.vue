@@ -1,7 +1,5 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from "vue"
-import { dailyPath, dayLabel } from "../lib/daily.js"
-import { seedLink } from "../lib/seed.js"
 import { MODE_NAMES } from "../lib/rules.js"
 import DailyGraph from "./DailyGraph.vue"
 import OnceImage from "./OnceImage.vue"
@@ -35,7 +33,7 @@ function rayGradient() {
   return `conic-gradient(${stops.join(", ")})`
 }
 
-const props = defineProps({ results: Array, total: Number, max: Number, mode: String, seed: String, daily: Object, animate: Boolean })
+const props = defineProps({ results: Array, total: Number, max: Number, mode: String, share: Object, daily: Object, animate: Boolean })
 const emit = defineEmits(["menu", "again", "view", "settled"])
 const playing = props.animate
 const shown = ref(playing ? 0 : props.total)
@@ -50,18 +48,17 @@ const pulse = ref(0)
 const bump = ref("pulse")
 const glow = computed(() => props.max ? shown.value / props.max * MAX_GLOW : 0)
 const rayLayers = RAY_LAYERS.map(({ spin, reverse, flicker }) => ({ background: rayGradient(), "--spin": `${spin}s`, "--direction": reverse ? "reverse" : "normal", "--flicker": `${flicker}s`, "--offset": `${-Math.random() * flicker}s` }))
-const copied = ref(false)
+const copied = ref(null)
 const root = ref(null)
-const link = computed(() => props.daily ? `${location.origin}${import.meta.env.BASE_URL}${dailyPath(props.daily.day, props.total)}` : seedLink(props.seed, props.total))
 const modeName = computed(() => props.mode !== "normal" ? MODE_NAMES[props.mode] : "")
 let frame = 0
 const timers = []
 
-async function copy() {
+async function copy(which) {
   try {
-    await navigator.clipboard.writeText(link.value)
-    copied.value = true
-    setTimeout(() => copied.value = false, 1600)
+    await navigator.clipboard.writeText(props.share[which])
+    copied.value = which
+    setTimeout(() => copied.value = copied.value === which ? null : copied.value, 1600)
   } catch (error) {
     console.warn(error)
   }
@@ -162,13 +159,13 @@ defineExpose({ room })
         <div class="collapse-inner">
           <div v-if="daily" class="daily">
             <small class="label">{{ daily.title }}</small>
-            <p v-if="daily.state === 'replay'" class="daily-note">{{ daily.result ? `Replay, not saved · your daily score was ${daily.result.score.toLocaleString()}` : "Not saved" }}</p>
+            <p v-if="daily.state === 'shared'" class="daily-note">Shared results</p>
+            <p v-else-if="daily.state === 'replay'" class="daily-note">{{ daily.result ? `Replay, not saved · your daily score was ${daily.result.score.toLocaleString()}` : "Not saved" }}</p>
             <DailyGraph :spread="daily.spread" :score="daily.score" :max="max" :percentile="daily.percentile" :animate="playing" :ready="revealed" />
           </div>
-          <div class="share">
-            <small class="label">{{ daily ? "Daily" : "Seed" }}</small>
-            <code :title="link">{{ daily ? dayLabel(daily.day) : seed }}</code>
-            <button class="secondary" type="button" @click="copy">{{ copied ? "Copied" : "Copy link" }}</button>
+          <div v-if="share" class="share">
+            <button class="secondary" type="button" :title="share.results" @click="copy('results')">{{ copied === "results" ? "Copied" : "Share results" }}</button>
+            <button class="secondary" type="button" :title="share.challenge" @click="copy('challenge')">{{ copied === "challenge" ? "Copied" : "Challenge a friend" }}</button>
           </div>
           <div class="actions button-row bright">
             <button class="secondary" type="button" @click="emit('menu')">Menu</button>
@@ -409,34 +406,17 @@ defineExpose({ room })
   color: var(--muted);
 }
 
-
 .share {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
   margin: 14px 0 12px;
-  padding: 6px 6px 6px 10px;
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.share small {
-  letter-spacing: 0.2em;
-}
-
-.share code {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  user-select: all;
 }
 
 .share button {
-  flex: none;
-  padding: 6px 12px;
+  padding: 8px 10px;
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .actions > * {
