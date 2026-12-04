@@ -59,7 +59,7 @@
 
   function meta(row) {
     if (!row.stats) {
-      return "Not played yet"
+      return "No stats yet"
     }
     return `Difficulty ${row.stats.difficulty} / 10 · ${row.stats.count} ${row.stats.count === 1 ? "player" : "players"}`
   }

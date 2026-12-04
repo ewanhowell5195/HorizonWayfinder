@@ -1,6 +1,7 @@
 export const NOISE_REVEAL_SECONDS = 0.9
 export const NOISE_PX = 280
 const SOFTNESS = 0.35
+const NEAR_WEIGHT = 0.75
 
 export const NOISE_REVEAL_GLSL = `
   vec2 noiseGradient(vec2 p) {
@@ -19,6 +20,10 @@ export const NOISE_REVEAL_GLSL = `
   }
   float noiseReveal(float progress, float size) {
     float threshold = noiseField(size) * ${(1 - SOFTNESS).toFixed(2)};
+    return smoothstep(threshold, threshold + ${SOFTNESS.toFixed(2)}, progress);
+  }
+  float noiseRevealFrom(float progress, float size, float near) {
+    float threshold = mix(noiseField(size), near, ${NEAR_WEIGHT.toFixed(2)}) * ${(1 - SOFTNESS).toFixed(2)};
     return smoothstep(threshold, threshold + ${SOFTNESS.toFixed(2)}, progress);
   }
 `

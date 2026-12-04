@@ -121,6 +121,7 @@ const fragmentSource = `#version 300 es
   uniform sampler2D uClouds;
   uniform vec4 uRevealRect;
   uniform float uRevealOn;
+  uniform vec3 uRevealFrom;
   uniform sampler2D uHeat;
   uniform vec4 uHeatRect;
   uniform float uHeatOn;
@@ -150,7 +151,7 @@ const fragmentSource = `#version 300 es
       vec2 revealUv = vec2(vWorld.x - uRevealRect.x, uRevealRect.y - vWorld.y) / uRevealRect.zw;
       bool inside = all(greaterThanEqual(revealUv, vec2(0.0))) && all(lessThanEqual(revealUv, vec2(1.0)));
       float seenMask = inside ? texture(uReveal, revealUv).r : 0.0;
-      float on = noiseReveal(uRevealOn, ${NOISE_PX.toFixed(1)});
+      float on = uRevealFrom.z > 0.0 ? noiseRevealFrom(uRevealOn, ${NOISE_PX.toFixed(1)}, 1.0 - clamp(distance(gl_FragCoord.xy, uRevealFrom.xy) / uRevealFrom.z, 0.0, 1.0)) : noiseReveal(uRevealOn, ${NOISE_PX.toFixed(1)});
       float unseen = (1.0 - seenMask) * on;
       vec2 cloudUv = vec2(vWorld.x, -vWorld.y) * ${(UNIT_METRES / CLOUD_METRES).toFixed(6)};
       vec2 drift = uTime * vec2(0.003, 0.001);
@@ -325,6 +326,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
   let revealArgs = null
   let revealShown = false
   let revealAmount = 0
+  let revealFrom = null
   let heat = null
   let heatPoints = null
   let heatSites = null
@@ -368,7 +370,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
 
   function initGL() {
     program = createProgram(vertexSource, fragmentSource)
-    for (const name of ["uViewProj", "uRect", "uUv", "uRelief", "uSkirt", "uSolid", "uDepth", "uColor", "uBorder", "uHatch", "uOccupancy", "uReveal", "uClouds", "uRevealRect", "uRevealOn", "uHeat", "uHeatRect", "uHeatOn", "uRegions", "uRegionRect", "uRegionsOn", "uTime", "uDomain", "uGrid", "uOffset"]) {
+    for (const name of ["uViewProj", "uRect", "uUv", "uRelief", "uSkirt", "uSolid", "uDepth", "uColor", "uBorder", "uHatch", "uOccupancy", "uReveal", "uClouds", "uRevealRect", "uRevealOn", "uRevealFrom", "uHeat", "uHeatRect", "uHeatOn", "uRegions", "uRegionRect", "uRegionsOn", "uTime", "uDomain", "uGrid", "uOffset"]) {
       uniforms[name] = gl.getUniformLocation(program, name)
     }
     meshes = MESH_SIZES.map(createMesh)
@@ -1423,6 +1425,14 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
     gl.uniform1i(uniforms.uReveal, 5)
     gl.uniform1i(uniforms.uClouds, 6)
     gl.uniform1f(uniforms.uRevealOn, reveal ? revealAmount : 0)
+    if (reveal && revealFrom) {
+      const from = project(revealFrom.x, revealFrom.y, heightAt(revealFrom.x, revealFrom.y))
+      const x = from.x * canvas.width / viewSize.width
+      const y = canvas.height - from.y * canvas.height / viewSize.height
+      gl.uniform3f(uniforms.uRevealFrom, x, y, Math.hypot(Math.max(x, canvas.width - x), Math.max(y, canvas.height - y)))
+    } else {
+      gl.uniform3f(uniforms.uRevealFrom, 0, 0, 0)
+    }
     gl.uniform1i(uniforms.uHeat, 7)
     gl.uniform1f(uniforms.uHeatOn, heat ? heatAmount : 0)
     if (heat) {
@@ -2403,8 +2413,9 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       layers.forEach(uploadOccupancy)
       needsDraw = true
     },
-    setReveal(points, radius, sites = points, instant = false) {
+    setReveal(points, radius, sites = points, instant = false, from = null) {
       revealShown = Boolean(points)
+      revealFrom = from
       if (instant) {
         revealAmount = revealShown ? 1 : 0
       }

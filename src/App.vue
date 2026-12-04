@@ -505,25 +505,26 @@ function sidebarRoom() {
 }
 
 function unpickAtlas() {
+  const round = pool.value.find(entry => entry.name === atlasPicked.value)
   atlasPicked.value = null
   if (mapTab.value === "dev") {
     setDevParam(null)
   }
   atlasMarkers.forEach(({ element }) => element.classList.remove("selected", "dimmed"))
   bigmap.value.setHeat(null)
-  showClouds()
+  showClouds(round && bigmap.value.place(round.game, round.x, round.y))
 }
 
-function showClouds() {
+function showClouds(from = null) {
   if (cloudsHidden && atlasReveal) {
-    bigmap.value.setReveal(...atlasReveal)
+    bigmap.value.setReveal(...atlasReveal, false, from)
   }
   cloudsHidden = false
 }
 
-function hideClouds() {
+function hideClouds(from = null) {
   if (!cloudsHidden && atlasReveal) {
-    bigmap.value.setReveal(null)
+    bigmap.value.setReveal(null, null, null, false, from)
   }
   cloudsHidden = true
 }
@@ -541,18 +542,16 @@ function pickAtlas(round, focus = false) {
     element.classList.toggle("selected", element.dataset.name === round.name)
     element.classList.toggle("dimmed", element.dataset.name !== round.name)
   })
+  const place = bigmap.value.place(round.game, round.x, round.y)
   if (focus) {
-    const place = bigmap.value.place(round.game, round.x, round.y)
     const reach = FOCUS_METRES / 256
     bigmap.value.fit([{ x: place.x - reach, y: place.y - reach }, { x: place.x + reach, y: place.y + reach }], sidebarRoom())
   }
+  bigmap.value.setHeat(null)
+  hideClouds(place)
   if (!atlasScores.value?.[round.name]) {
-    bigmap.value.setHeat(null)
-    showClouds()
     return
   }
-  bigmap.value.setHeat(null)
-  hideClouds()
   loadGuesses(round.name).then(guesses => {
     if (atlasPicked.value === round.name) {
       bigmap.value.setHeat(guesses.map(([game, x, y]) => bigmap.value.place(game, x, y)), pool.value.map(round => bigmap.value.place(round.game, round.x, round.y)))
@@ -659,7 +658,7 @@ function showStats(name) {
 
 function statsLabel(stats) {
   if (!stats) {
-    return "No plays yet"
+    return "No stats yet"
   }
   const plays = `${stats.count} ${stats.count === 1 ? "player" : "players"}`
   return `Difficulty ${stats.difficulty} / 10, average score ${stats.average.toLocaleString("en")}, average distance ${formatDistance(stats.distance)}, from ${plays}`
