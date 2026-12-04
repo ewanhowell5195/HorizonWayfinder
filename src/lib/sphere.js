@@ -12,7 +12,7 @@ const LOW_MEMORY_SIZE = 4096
 const REVEAL_SECONDS = 1.2
 const HATCH_SCREEN_PX = 600
 const REVEAL_BAND = 0.5
-const LOW_MEMORY = !import.meta.env.SSR && ((navigator.deviceMemory ?? 8) <= 4 || matchMedia("(pointer: coarse)").matches)
+const LOW_MEMORY = typeof matchMedia === "function" && ((navigator.deviceMemory ?? 8) <= 4 || matchMedia("(pointer: coarse)").matches)
 const FRAME_ASPECT = 16 / 9
 const WIDE_LIMIT = 2.1
 
