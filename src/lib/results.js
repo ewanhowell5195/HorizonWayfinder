@@ -1,4 +1,4 @@
-import { dailyNumber } from "./daily.js"
+import { dailyQuery } from "./daily.js"
 
 const SCALE = 10000
 
@@ -35,5 +35,5 @@ export function decodeGuesses(code, count) {
 }
 
 export function resultsPath({ daily, seed, code, total }) {
-  return `results?${daily ? `daily=${dailyNumber(daily)}` : `seed=${seed}`}&g=${code}&s=${total}`
+  return `results?${daily ? dailyQuery(daily) : `seed=${seed}`}&g=${code}&s=${total}`
 }

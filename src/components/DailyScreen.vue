@@ -1,4 +1,5 @@
 <script setup>
+  import { vTooltip } from "easy-tooltips-vue"
   import { computed, ref, watch } from "vue"
   import { dayLabel, untilLabel } from "../lib/daily.js"
   import { timeLabel } from "../lib/rules.js"
@@ -7,8 +8,13 @@
   import DailyGraph from "./DailyGraph.vue"
   import MenuScreen from "./MenuScreen.vue"
 
-  const props = defineProps({ visible: Boolean, ready: Boolean, today: Object, focus: Object, results: Object, progress: Array, finished: Array, history: Array, now: Number, max: Number })
-  const emit = defineEmits(["play", "replay", "open", "today", "results"])
+  const props = defineProps({ visible: Boolean, ready: Boolean, mode: String, today: Object, focus: Object, results: Object, progress: Array, finished: Array, history: Array, now: Number, max: Number })
+  const emit = defineEmits(["mode", "play", "replay", "open", "today", "results"])
+  const MODES = [["normal", "Normal"], ["hard", "Hard"]]
+  const MODE_INFO = {
+    normal: "You can look around and zoom in. The map has no icons and no 3D view.",
+    hard: "The view is fixed, so there is no looking around or zooming, only the compass. The map has no icons, 3D view, scale or elevation."
+  }
   const picked = ref(null)
   const shown = computed(() => props.focus && props.focus.day !== props.today?.day ? props.focus : null)
   const day = computed(() => shown.value?.day ?? props.today?.day ?? null)
@@ -25,6 +31,7 @@
   const filter = computed(() => yours.value.length ? picked.value ?? "yours" : "all")
   const rows = computed(() => filter.value === "yours" ? yours.value : past.value)
   const progressShown = ref(props.progress)
+  const hard = computed(() => props.mode === "hard")
 
   watch(() => [props.visible, props.progress], () => {
     if (props.visible) {
@@ -40,6 +47,18 @@
     return progressShown.value.includes(day) ? "Continue" : result ? "Replay" : "Play"
   }
 
+  function isToday(row) {
+    return row.day === props.today?.day
+  }
+
+  function playRow(row) {
+    if (isToday(row)) {
+      emit("play")
+    } else {
+      emit("replay", row)
+    }
+  }
+
   function percent(value) {
     return Number.isFinite(value) ? `${value}%` : "-"
   }
@@ -49,7 +68,10 @@
   <MenuScreen :visible="visible" :width="760">
     <p class="eyebrow rise" style="--i: 1">{{ day ? dayLabel(day) : "Same five for everyone" }}</p>
     <h1 class="screen-title rise" style="--i: 2"><span>Daily</span><span class="outline">Challenge</span></h1>
-    <section class="today rise" style="--i: 3">
+    <div class="modes rise" style="--i: 3" role="radiogroup" aria-label="Which daily">
+      <button v-for="[id, name] in MODES" :key="id" type="button" role="radio" :class="{ selected: mode === id }" :aria-checked="mode === id" @click="emit('mode', id)">{{ name }}</button>
+    </div>
+    <section class="today rise" style="--i: 4">
       <p v-if="!result" class="lede">{{ shown ? `The daily from ${dayLabel(shown.day)}. Same five photospheres as everyone who played it that day.` : "Five photospheres, the same for everyone today. Your first try is scored and ranked against everyone else who plays it." }}</p>
       <div class="summary">
         <div v-if="result" class="item">
@@ -57,9 +79,9 @@
           <strong class="caps">{{ score(result.score) }}</strong>
           <span>Out of {{ max.toLocaleString() }}</span>
         </div>
-        <div v-else class="item">
-          <small class="label">Mode</small>
-          <strong class="caps">Normal</strong>
+        <div v-else v-tooltip="{ text: MODE_INFO[hard ? 'hard' : 'normal'], prefer: 'right' }" class="item mode" tabindex="0" :aria-description="MODE_INFO[hard ? 'hard' : 'normal']">
+          <small class="label">Mode<span class="info" aria-hidden="true">ⓘ</span></small>
+          <strong class="caps">{{ hard ? "Hard" : "Normal" }}</strong>
           <span>{{ roundsLabel }}</span>
         </div>
         <div v-if="Number.isInteger(target)" class="item target">
@@ -83,16 +105,16 @@
       <p v-if="shown" class="unscored">Past dailies are not saved.</p>
       <p v-else-if="result" class="unscored">Replays are not saved.</p>
     </section>
-    <section class="past rise" style="--i: 4">
+    <section class="past rise" style="--i: 5">
       <div class="past-head">
-        <h2 class="caps">Past dailies</h2>
-        <div v-if="yours.length" class="toggle" role="radiogroup" aria-label="Which past dailies">
+        <h2 class="caps">Daily history</h2>
+        <div v-if="yours.length" class="toggle" role="radiogroup" aria-label="Which dailies">
           <button v-for="option in ['yours', 'all']" :key="option" type="button" role="radio" :class="{ selected: filter === option }" :aria-checked="filter === option" @click="picked = option">{{ option === "all" ? "All" : "Yours" }}</button>
         </div>
       </div>
-      <p v-if="!history" class="unscored">Loading past dailies</p>
-      <p v-else-if="!rows.length" class="unscored">No past dailies yet.</p>
-      <div v-else class="table" role="table" aria-label="Past dailies">
+      <p v-if="!history" class="unscored">Loading dailies</p>
+      <p v-else-if="!rows.length" class="unscored">No dailies yet.</p>
+      <div v-else class="table" role="table" aria-label="Dailies">
         <div class="row head" role="row">
           <span role="columnheader">Date</span>
           <span role="columnheader">Your score</span>
@@ -101,11 +123,11 @@
           <span role="columnheader"><span class="hidden">Play</span></span>
         </div>
         <div v-for="row in rows" :key="row.day" class="row" role="row">
-          <span role="cell" class="date"><button class="text-button" type="button" :title="`Open the ${dayLabel(row.day)} daily`" @click="emit('open', row.day)">{{ dayLabel(row.day) }}</button></span>
+          <span role="cell" class="date"><button class="text-button" type="button" :title="isToday(row) ? `Open today's daily` : `Open the ${dayLabel(row.day)} daily`" @click="isToday(row) ? emit('today') : emit('open', row.day)">{{ isToday(row) ? "Today" : dayLabel(row.day) }}</button></span>
           <span role="cell" class="mine">{{ score(row.result?.score) }}</span>
           <span role="cell">{{ percent(row.result?.percentile) }}</span>
-          <span role="cell">{{ score(row.average ?? row.result?.average) }}</span>
-          <span role="cell" class="play"><button v-if="finished.includes(row.day)" class="text-button" type="button" :disabled="!ready" :title="`See your results for the ${dayLabel(row.day)} daily`" @click="emit('results', row.day)">Results<ArrowIcon /></button><button class="text-button" type="button" :disabled="!ready" :title="`Play the ${dayLabel(row.day)} daily, not saved`" @click="emit('replay', row)">{{ playLabel(row.day, row.result) }}<ArrowIcon /></button></span>
+          <span role="cell">{{ score((isToday(row) ? today.average : row.average) ?? row.result?.average) }}</span>
+          <span role="cell" class="play"><button v-if="finished.includes(row.day)" class="text-button" type="button" :disabled="!ready" :title="`See your results for the ${dayLabel(row.day)} daily`" @click="emit('results', row.day)">Results<ArrowIcon /></button><button class="text-button" type="button" :disabled="!ready" :title="isToday(row) && !row.result ? `Play today's daily` : `Play the ${dayLabel(row.day)} daily, not saved`" @click="playRow(row)">{{ playLabel(row.day, row.result) }}<ArrowIcon /></button></span>
         </div>
       </div>
     </section>
@@ -113,6 +135,32 @@
 </template>
 
 <style scoped>
+  .modes {
+    display: flex;
+    gap: 4px;
+    margin: 0 0 clamp(18px, 3vh, 28px);
+  }
+
+  .modes button {
+    padding: 8px 18px;
+    font-size: 13px;
+    letter-spacing: 0.14em;
+    color: var(--muted);
+    background: rgba(255, 255, 255, 0.04);
+    user-select: none;
+    transition: color 0.2s ease, background 0.2s ease;
+  }
+
+  .modes button:hover {
+    color: var(--text);
+    filter: none;
+  }
+
+  .modes button.selected {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.14);
+  }
+
   .today {
     display: grid;
     justify-items: start;
@@ -141,6 +189,24 @@
   .item span {
     font-size: 13px;
     color: var(--muted);
+  }
+
+  .item .info {
+    margin-left: 6px;
+    font-size: 12px;
+    letter-spacing: 0;
+    line-height: 1;
+    transition: color 0.2s ease;
+  }
+
+  .mode {
+    cursor: help;
+    user-select: none;
+    outline: none;
+  }
+
+  .mode:hover .info, .mode:focus-visible .info {
+    color: var(--text);
   }
 
   .target strong {

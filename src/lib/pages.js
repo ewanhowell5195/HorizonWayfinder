@@ -1,4 +1,4 @@
-import { dailyDay, dailyPath, dayLabel, todayUtc } from "./daily.js"
+import { dailyDay, dailyKey, dailyName, dailyOfParams, dailyPath, dayLabel, todayUtc } from "./daily.js"
 import { MAX_POINTS, ROUNDS } from "./game.js"
 import { decodeScore, decodeSeed } from "./seed.js"
 
@@ -64,24 +64,23 @@ export function challengeDetail(search, origin) {
   }
 }
 
-export function dailyDetail(number, search, origin) {
-  const day = dailyDay(number) ?? todayUtc()
+export function dailyDetail(number, search, origin, hard = false) {
+  const day = dailyDay(number, hard) ?? dailyKey(todayUtc(), hard)
   const max = ROUNDS * MAX_POINTS
-  const score = dailyDay(number) ? decodeScore(search, max) : null
+  const score = dailyDay(number, hard) ? decodeScore(search, max) : null
   const url = `${origin}/${dailyPath(day, score)}`
   return {
-    name: `Daily · ${dayLabel(day)}`,
-    description: score === null ? `The daily from ${dayLabel(day)}. The same five photospheres for everyone.` : `Score to beat: ${score.toLocaleString("en")} out of ${max.toLocaleString("en")}. Play the same five photospheres and see if you can do better.`,
+    name: `${dailyName(day)} · ${dayLabel(day)}`,
+    description: score === null ? `The ${hard ? "hard daily" : "daily"} from ${dayLabel(day)}. The same five photospheres for everyone.` : `Score to beat: ${score.toLocaleString("en")} out of ${max.toLocaleString("en")}. Play the same five photospheres and see if you can do better.`,
     url,
-    buttons: [["Play the Daily", url]]
+    buttons: [[`Play the ${dailyName(day)}`, url]]
   }
 }
 
 export function resultsDetail(search, origin) {
   const params = new URLSearchParams(search)
-  const number = /^\d+$/.test(params.get("daily") ?? "") ? Number(params.get("daily")) : null
-  const day = number === null ? null : dailyDay(number)
-  const seed = number === null ? decodeSeed(params.get("seed")) : null
+  const day = dailyOfParams(params)
+  const seed = params.has("daily") ? null : decodeSeed(params.get("seed"))
   if (!day && !seed) {
     return null
   }
@@ -89,7 +88,7 @@ export function resultsDetail(search, origin) {
   const score = /^\d+$/.test(params.get("s") ?? "") && Number(params.get("s")) <= max ? Number(params.get("s")) : null
   const url = `${origin}/results?${params}`
   return {
-    name: day ? `Results · Daily · ${dayLabel(day)}` : "Results",
+    name: day ? `Results · ${dailyName(day)} · ${dayLabel(day)}` : "Results",
     description: `${score === null ? "See" : `Scored ${score.toLocaleString("en")} out of ${max.toLocaleString("en")}. See`} every guess on the map, then try to beat it.`,
     image: day ? "social/daily.jpg" : null,
     url,

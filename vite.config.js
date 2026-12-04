@@ -33,7 +33,8 @@ function minifyJson() {
 }
 
 async function buildPrerender(root) {
-  await build({ root, configFile: false, logLevel: "warn", plugins: [vue()], define: { "process.env.NODE_ENV": JSON.stringify("production") }, ssr: { target: "webworker", noExternal: true }, build: { ssr: "src/prerender.js", outDir: PRERENDER, emptyOutDir: true, copyPublicDir: false } })
+  const noTooltips = { name: "no-tooltips", enforce: "pre", resolveId: id => id === "easy-tooltips-vue" ? "\0no-tooltips" : null, load: id => id === "\0no-tooltips" ? "export const vTooltip = {}" : null }
+  await build({ root, configFile: false, logLevel: "warn", plugins: [vue(), noTooltips], define: { "process.env.NODE_ENV": JSON.stringify("production") }, ssr: { target: "webworker", noExternal: true }, build: { ssr: "src/prerender.js", outDir: PRERENDER, emptyOutDir: true, copyPublicDir: false } })
   return (await import(pathToFileURL(path.join(PRERENDER, "prerender.js")).href)).renderPage
 }
 
@@ -47,7 +48,8 @@ function pageStubs() {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const route = req.url.split("?")[0].slice(1)
-        const number = /^daily\/(\d+)$/.exec(route)?.[1] ?? (route === "game" ? /[?&]daily=(\d+)/.exec(req.url)?.[1] : undefined)
+        const number = /^daily\/(?:hard\/)?(\d+)$/.exec(route)?.[1] ?? (route === "game" ? /[?&]daily=(\d+)/.exec(req.url)?.[1] : undefined)
+        const hard = route.startsWith("daily/hard/") || route === "game" && /[?&]hard(?:[=&]|$)/.test(req.url)
         const page = number ? "daily" : pageFor(route)
         if (req.method !== "GET" || !page) {
           next()
@@ -58,7 +60,7 @@ function pageStubs() {
           res.setHeader("Content-Type", "text/html; charset=utf-8")
           const origin = `${req.headers["x-forwarded-proto"] || "http"}://${req.headers["x-forwarded-host"] || req.headers.host}`
           if (number) {
-            res.end(pageHtml(index, "daily", origin, dailyDetail(Number(number), req.url, origin)))
+            res.end(pageHtml(index, "daily", origin, dailyDetail(Number(number), req.url, origin, hard)))
             return
           }
           if (route === "results") {
@@ -162,8 +164,8 @@ function readOnlyApi() {
             body += chunk
           }
           if (req.url.startsWith("/api/daily")) {
-            const { day, score } = JSON.parse(body || "{}")
-            const response = await fetch(`${LIVE_SITE}/api/daily?${new URLSearchParams({ day, score, unsaved: "" })}`)
+            const { day, score, mode } = JSON.parse(body || "{}")
+            const response = await fetch(`${LIVE_SITE}/api/daily?${new URLSearchParams({ day, score, mode, unsaved: "" })}`)
             res.statusCode = response.status
             res.setHeader("Content-Type", "application/json")
             res.end(await response.text())

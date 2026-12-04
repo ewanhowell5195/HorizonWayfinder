@@ -1,5 +1,6 @@
 import { loadAnswers } from "../../src/lib/answers.js"
 import { MAX_POINTS, ROUNDS } from "../../src/lib/game.js"
+import { ensureGuesses } from "../../src/lib/guesses.js"
 import { MODE_RULES } from "../../src/lib/rules.js"
 import { decodeSeed, encodeSeed, seededRandom } from "../../src/lib/seed.js"
 
@@ -9,20 +10,23 @@ const SPREAD_METRES = 1500
 const NEAR_WEIGHT = 0.1
 const VIEW_CODES = 36 ** 3
 const PAST_GUESSES = 500
+const MIN_PAST_GUESSES = 100
 const PAST_PLAYERS = 30
 const SAMPLES = 2000
 const BINS = 25
 const HISTORY_DAYS = 60
 const TIME_LIMIT = 180
+const TABLES = { normal: { seeds: "daily", scores: "daily_scores" }, hard: { seeds: "daily_hard", scores: "daily_hard_scores" } }
+const OTHER = { normal: "hard", hard: "normal" }
 
 let schemaReady = null
 
 function ensureSchema(db) {
-  schemaReady ??= db.batch([
-    db.prepare("CREATE TABLE IF NOT EXISTS daily (day TEXT PRIMARY KEY, seed TEXT NOT NULL)"),
-    db.prepare("CREATE TABLE IF NOT EXISTS daily_scores (id INTEGER PRIMARY KEY, day TEXT NOT NULL, score INTEGER NOT NULL)"),
-    db.prepare("CREATE INDEX IF NOT EXISTS daily_scores_day ON daily_scores (day)")
-  ]).catch(error => {
+  schemaReady ??= Promise.all([ensureGuesses(db), db.batch(Object.values(TABLES).flatMap(({ seeds, scores }) => [
+    db.prepare(`CREATE TABLE IF NOT EXISTS ${seeds} (day TEXT PRIMARY KEY, seed TEXT NOT NULL)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS ${scores} (id INTEGER PRIMARY KEY, day TEXT NOT NULL, score INTEGER NOT NULL)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS ${scores}_day ON ${scores} (day)`)
+  ]))]).catch(error => {
     schemaReady = null
     throw error
   })
@@ -37,16 +41,27 @@ function dayNumber(day) {
   return Date.parse(`${day}T00:00:00Z`) / DAY_MS
 }
 
+function modeOf(value) {
+  return value === "hard" ? "hard" : "normal"
+}
+
 function spreadWeight(round, picked) {
   const nearest = Math.min(...picked.filter(other => other.game === round.game).map(other => Math.hypot(other.x - round.x, other.y - round.y)))
   return Math.min(Math.max(nearest / SPREAD_METRES, NEAR_WEIGHT), 1)
 }
 
-async function pickSeed(env, request, day) {
+async function storedSeed(db, mode, day) {
+  return (await db.prepare(`SELECT seed FROM ${TABLES[mode].seeds} WHERE day = ?`).bind(day).first())?.seed ?? null
+}
+
+async function pickSeed(env, request, mode, day) {
   const answers = await loadAnswers(env, request)
-  const { results } = await env.DB.prepare("SELECT seed FROM daily WHERE day < ? ORDER BY day DESC LIMIT ?").bind(day, FRESH_DAYS).all()
-  const used = new Set(results.flatMap(row => decodeSeed(row.seed)?.rounds.map(round => round.name) ?? []))
-  const all = Array.from(answers, ([name, answer]) => Object.assign({ name }, answer)).sort((a, b) => a.name.localeCompare(b.name))
+  const [own, other] = await Promise.all([mode, OTHER[mode]].map(name => env.DB.prepare(`SELECT seed FROM ${TABLES[name].seeds} WHERE day < ? ORDER BY day DESC LIMIT ?`).bind(day, FRESH_DAYS).all()))
+  const today = await storedSeed(env.DB, OTHER[mode], day)
+  const seeds = own.results.concat(other.results).map(row => row.seed).concat(today ? [today] : [])
+  const used = new Set(seeds.flatMap(seed => decodeSeed(seed)?.rounds.map(round => round.name) ?? []))
+  const taken = new Set(today ? decodeSeed(today).rounds.map(round => round.name) : [])
+  const all = Array.from(answers, ([name, answer]) => Object.assign({ name }, answer)).filter(round => !taken.has(round.name)).sort((a, b) => a.name.localeCompare(b.name))
   const fresh = all.filter(round => !used.has(round.name))
   const left = fresh.length >= ROUNDS ? fresh : all
   const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32
@@ -58,34 +73,45 @@ async function pickSeed(env, request, day) {
     picked.push(choice)
     left.splice(left.indexOf(choice), 1)
   }
-  return encodeSeed({ rules: MODE_RULES.normal, time: TIME_LIMIT, rounds: picked.map(round => ({ name: round.name, code: Math.floor(random() * VIEW_CODES) })) })
+  return encodeSeed({ rules: MODE_RULES[mode], time: TIME_LIMIT, rounds: picked.map(round => ({ name: round.name, code: Math.floor(random() * VIEW_CODES) })) })
 }
 
 function timed(seed) {
   return encodeSeed(Object.assign(decodeSeed(seed), { time: TIME_LIMIT }))
 }
 
-async function dailySeed(env, request, day) {
-  const stored = await env.DB.prepare("SELECT seed FROM daily WHERE day = ?").bind(day).first()
+async function dailySeed(env, request, mode, day) {
+  const stored = await storedSeed(env.DB, mode, day)
   if (stored) {
-    return timed(stored.seed)
+    return timed(stored)
   }
-  await env.DB.prepare("INSERT OR IGNORE INTO daily (day, seed) VALUES (?, ?)").bind(day, await pickSeed(env, request, day)).run()
-  return timed((await env.DB.prepare("SELECT seed FROM daily WHERE day = ?").bind(day).first()).seed)
+  if (mode === "hard") {
+    await dailySeed(env, request, "normal", day)
+  }
+  await env.DB.prepare(`INSERT OR IGNORE INTO ${TABLES[mode].seeds} (day, seed) VALUES (?, ?)`).bind(day, await pickSeed(env, request, mode, day)).run()
+  return timed(await storedSeed(env.DB, mode, day))
 }
 
-async function pastScores(db, names) {
-  const lists = await Promise.all(names.map(name => db.prepare("SELECT score FROM guesses WHERE name = ? ORDER BY id DESC LIMIT ?").bind(name, PAST_GUESSES).all().then(({ results }) => results.map(row => row.score))))
-  if (lists.every(list => list.length)) {
-    return lists
+async function pastScores(db, mode, names) {
+  return (mode === "hard" ? await pastFrom(db, "mode = 'hard'", names) : null) ?? pastFrom(db, "TRUE", names)
+}
+
+function expected(past) {
+  return past.reduce((sum, list) => sum + list.reduce((total, score) => total + score, 0) / list.length, 0)
+}
+
+async function pastFrom(db, matching, names) {
+  const { results } = await db.prepare(`SELECT score FROM guesses WHERE ${matching} ORDER BY id DESC LIMIT ?`).bind(PAST_GUESSES).all()
+  if (results.length < MIN_PAST_GUESSES) {
+    return null
   }
-  const { results } = await db.prepare("SELECT score FROM guesses ORDER BY id DESC LIMIT ?").bind(PAST_GUESSES).all()
   const overall = results.map(row => row.score)
-  return overall.length ? lists.map(list => list.length ? list : overall) : null
+  const lists = await Promise.all(names.map(name => db.prepare(`SELECT score FROM guesses WHERE name = ? AND ${matching} ORDER BY id DESC LIMIT ?`).bind(name, PAST_GUESSES).all().then(({ results }) => results.map(row => row.score))))
+  return lists.map(list => list.length ? list : overall)
 }
 
-async function standing(env, day, seed, score, saved = true) {
-  const { results } = await env.DB.prepare("SELECT score FROM daily_scores WHERE day = ?").bind(day).all()
+async function standing(env, mode, day, seed, score, saved = true) {
+  const { results } = await env.DB.prepare(`SELECT score FROM ${TABLES[mode].scores} WHERE day = ?`).bind(day).all()
   const players = results.length
   const others = results.map(row => row.score)
   const own = saved ? others.indexOf(score) : -1
@@ -100,7 +126,7 @@ async function standing(env, day, seed, score, saved = true) {
   let total = others.reduce((sum, other) => sum + other, 0)
   let weight = others.length
   let share = below
-  const past = await pastScores(env.DB, decodeSeed(seed).rounds.map(round => round.name))
+  const past = await pastScores(env.DB, mode, decodeSeed(seed).rounds.map(round => round.name))
   if (past) {
     const random = seededRandom(dayNumber(day) + 1)
     let simulatedBelow = 0
@@ -129,31 +155,37 @@ function validDay(day, now) {
 export async function onRequestGet({ env, request }) {
   await ensureSchema(env.DB)
   const params = new URL(request.url).searchParams
+  const mode = modeOf(params.get("mode"))
+  const { seeds, scores } = TABLES[mode]
   const now = Date.now()
   const next = Date.parse(`${dayOf(now)}T00:00:00Z`) + DAY_MS
   if (params.has("history")) {
-    const { results } = await env.DB.prepare("SELECT daily.day, daily.seed, COUNT(daily_scores.id) AS players, ROUND(AVG(daily_scores.score)) AS average FROM daily LEFT JOIN daily_scores ON daily_scores.day = daily.day WHERE daily.day < ? GROUP BY daily.day ORDER BY daily.day DESC LIMIT ?").bind(dayOf(now), HISTORY_DAYS).all()
+    await dailySeed(env, request, mode, dayOf(now))
+    const { results } = await env.DB.prepare(`SELECT ${seeds}.day, ${seeds}.seed, COUNT(${scores}.id) AS players, ROUND(AVG(${scores}.score)) AS average FROM ${seeds} LEFT JOIN ${scores} ON ${scores}.day = ${seeds}.day WHERE ${seeds}.day <= ? GROUP BY ${seeds}.day ORDER BY ${seeds}.day DESC LIMIT ?`).bind(dayOf(now), HISTORY_DAYS).all()
     return Response.json({ days: results.map(row => Object.assign({}, row, { seed: timed(row.seed) })) }, { headers: { "Cache-Control": "no-store" } })
   }
   const asked = params.get("day")
-  const stored = !validDay(asked, now) && /^\d{4}-\d{2}-\d{2}$/.test(asked ?? "") && asked < dayOf(now) ? await env.DB.prepare("SELECT seed FROM daily WHERE day = ?").bind(asked).first() : null
-  const day = validDay(asked, now) || stored ? asked : dayOf(now)
-  const seed = stored ? timed(stored.seed) : await dailySeed(env, request, day)
+  const past = !validDay(asked, now) && /^\d{4}-\d{2}-\d{2}$/.test(asked ?? "") && asked < dayOf(now) ? await storedSeed(env.DB, mode, asked) : null
+  const day = validDay(asked, now) || past ? asked : dayOf(now)
+  const seed = past ? timed(past) : await dailySeed(env, request, mode, day)
   const score = Number(params.get("score"))
   if (params.has("score") && Number.isInteger(score) && score >= 0 && score <= ROUNDS * MAX_POINTS) {
-    return Response.json(Object.assign({ day, seed, next }, await standing(env, day, seed, score, !params.has("unsaved"))), { headers: { "Cache-Control": "no-store" } })
+    return Response.json(Object.assign({ day, seed, next }, await standing(env, mode, day, seed, score, !params.has("unsaved"))), { headers: { "Cache-Control": "no-store" } })
   }
-  const { players, average } = await env.DB.prepare("SELECT COUNT(*) AS players, ROUND(AVG(score)) AS average FROM daily_scores WHERE day = ?").bind(day).first()
+  const { players, total } = await env.DB.prepare(`SELECT COUNT(*) AS players, SUM(score) AS total FROM ${scores} WHERE day = ?`).bind(day).first()
+  const guesses = await pastScores(env.DB, mode, decodeSeed(seed).rounds.map(round => round.name))
+  const average = guesses ? Math.round(((total ?? 0) + PAST_PLAYERS * expected(guesses)) / (players + PAST_PLAYERS)) : players ? Math.round(total / players) : null
   return Response.json({ day, seed, next, players, average }, { headers: { "Cache-Control": "no-store" } })
 }
 
 export async function onRequestPost({ env, request }) {
-  const { day, score } = await request.json().catch(() => ({}))
+  const { day, score, mode: asked } = await request.json().catch(() => ({}))
   if (!validDay(day, Date.now()) || !Number.isInteger(score) || score < 0 || score > ROUNDS * MAX_POINTS) {
     return Response.json({ error: `Needs today's or yesterday's day and a score from 0 to ${ROUNDS * MAX_POINTS}` }, { status: 400 })
   }
+  const mode = modeOf(asked)
   await ensureSchema(env.DB)
-  const seed = await dailySeed(env, request, day)
-  await env.DB.prepare("INSERT INTO daily_scores (day, score) VALUES (?, ?)").bind(day, score).run()
-  return Response.json(Object.assign({ day, seed }, await standing(env, day, seed, score)))
+  const seed = await dailySeed(env, request, mode, day)
+  await env.DB.prepare(`INSERT INTO ${TABLES[mode].scores} (day, score) VALUES (?, ?)`).bind(day, score).run()
+  return Response.json(Object.assign({ day, seed }, await standing(env, mode, day, seed, score)))
 }

@@ -13,12 +13,12 @@ import { LOCATIONS, TRIBES, fullRules, tribeOrder, tribesOf } from "./lib/rules.
 import { decodeScore, decodeSeed } from "./lib/seed.js"
 
 const SCREENS = {
-  home: ({ counts }) => h(HomeScreen, { visible: true, prerendered: true, count: counts.both, ready: false, best: null, last: null, average: null }),
+  home: ({ counts }) => h(HomeScreen, { visible: true, prerendered: true, count: counts.both, ready: false, best: null, last: null, average: null, dailyMode: "normal" }),
   games: ({ counts }) => h(GamesScreen, { visible: true, back: true, ready: false, counts, locationCounts: Object.fromEntries(LOCATIONS.map(location => [location.id, 0])), available: 0, games: "both", preview: null, lit: [], litTribes: [], tribeAreas: null, frames: null, tribes: tribeOrder(tribesOf("both").filter(tribe => tribe.tribe)), tribeFilter: false, tribeCounts: Object.fromEntries(TRIBES.map(tribe => [tribe.id, 0])), matched: true, customRules: fullRules(null), seed: "", seedError: "", phone: false }),
   map: () => h("div", { class: "map-cover" }, [h(LoadingEmblem)]),
-  daily: ({ number, search }) => {
-    const day = number === undefined ? null : dailyDay(number)
-    return h(DailyScreen, { visible: true, back: true, ready: false, today: null, focus: day ? { day, score: decodeScore(search, ROUNDS * MAX_POINTS), seed: null } : null, results: {}, progress: [], finished: [], history: null, now: 0, max: ROUNDS * MAX_POINTS })
+  daily: ({ number, search, hard = false }) => {
+    const day = number === undefined ? null : dailyDay(number, hard)
+    return h(DailyScreen, { visible: true, back: true, ready: false, mode: hard ? "hard" : "normal", today: null, focus: day ? { day, score: decodeScore(search, ROUNDS * MAX_POINTS), seed: null } : null, results: {}, progress: [], finished: [], history: null, now: 0, max: ROUNDS * MAX_POINTS })
   },
   privacy: () => h(PrivacyScreen, { visible: true, back: true }),
   challenge: ({ search }) => {

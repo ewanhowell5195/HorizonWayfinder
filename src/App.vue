@@ -33,7 +33,7 @@ import { loadTribes, tribeAt } from "./lib/tribes.js"
 import { decodeScore, decodeSeed, encodeSeed, randomCode, seededRandom, seedLink } from "./lib/seed.js"
 import { useMedia } from "./lib/media.js"
 import { pickView } from "./lib/view.js"
-import { dailyDay, dailyNumber, dailyPath, dayLabel, fetchDaily, fetchDailyHistory, postDaily, todayUtc } from "./lib/daily.js"
+import { dailyDay, dailyName, dailyOfParams, dailyPath, dailyQuery, dayLabel, fetchDaily, fetchDailyHistory, isHard, keyDay, postDaily, todayUtc } from "./lib/daily.js"
 import { decodeGuesses, guessCode, resultsPath } from "./lib/results.js"
 
 const COUNTDOWN = 3
@@ -49,6 +49,7 @@ const MAP_TAB = "atlasTab"
 const DAILY_RESULTS = "dailyResults"
 const DAILY_KEEP = 30
 const DAILY_GAMES = "dailyGames"
+const DAILY_MODE = "dailyMode"
 const CLOCK_TICK_MS = 30000
 const MAP_SORT = "atlasSort"
 const MAP_CLICK = "atlasClick"
@@ -149,15 +150,18 @@ const focusPeek = ref(0)
 const resultsCollapsed = ref(false)
 const viewStats = ref(null)
 const daily = ref(null)
+const hardDaily = ref(null)
+const dailyMode = ref(readStore(DAILY_MODE) === "hard" ? "hard" : "normal")
 const dailyResults = ref(readJson(DAILY_RESULTS) || {})
 const clockNow = ref(Date.now())
-const dailyHistory = ref(null)
+const dailyHistory = ref({ normal: null, hard: null })
 const dailyFocus = ref(null)
 const dailyGames = ref(readJson(DAILY_GAMES) || {})
 const dailyFinished = computed(() => Object.keys(dailyResults.value).filter(day => dailyResults.value[day].g))
 const resultsGate = ref(null)
 const dailyProgress = computed(() => Object.keys(dailyGames.value).filter(day => dailyGames.value[day].state !== "summary" && dailyGames.value[day].results.length))
-const dailyCard = computed(() => daily.value ? { day: daily.value.day, title: dayLabel(daily.value.day), played: Boolean(dailyResults.value[daily.value.day]), result: dailyResults.value[daily.value.day] || null, players: daily.value.players, average: daily.value.average, next: daily.value.next, progress: dailyProgress.value.includes(daily.value.day), finished: dailyFinished.value.includes(daily.value.day) } : null)
+const dailyCard = computed(() => cardOf(daily.value))
+const hardDailyCard = computed(() => cardOf(hardDaily.value))
 const atlasPicked = ref(null)
 const atlasHovered = ref(null)
 const atlasScores = ref(null)
@@ -292,7 +296,7 @@ function screenUrl(screen) {
 
 function screenFromPath() {
   const path = location.pathname.slice(import.meta.env.BASE_URL.length).replace(/\/$/, "")
-  return /^daily\/\d+$/.test(path) ? "daily" : Object.keys(SCREEN_PATHS).find(screen => SCREEN_PATHS[screen] === path) || "home"
+  return /^daily\/(?:hard\/)?\d+$/.test(path) ? "daily" : Object.keys(SCREEN_PATHS).find(screen => SCREEN_PATHS[screen] === path) || "home"
 }
 
 function goGames() {
@@ -308,19 +312,19 @@ function saveDailyResult(day, result) {
 }
 
 function gameUrl({ seed, id, daily: day }) {
-  return `${screenUrl("game")}?${day ? `daily=${dailyNumber(day)}` : `seed=${seed}&id=${id}`}`
+  return `${screenUrl("game")}?${day ? dailyQuery(day) : `seed=${seed}&id=${id}`}`
 }
 
 function dailyOfGameUrl() {
-  return screenFromPath() === "game" ? dailyDay(Number(new URLSearchParams(location.search).get("daily"))) : null
+  return screenFromPath() === "game" ? dailyOfParams(new URLSearchParams(location.search)) : null
 }
 
 function dailyFromPath() {
-  const match = /\/daily\/(\d+)\/?$/.exec(location.pathname)
+  const match = /\/daily\/(hard\/)?(\d+)\/?$/.exec(location.pathname)
   if (!match) {
     return null
   }
-  const day = dailyDay(Number(match[1]))
+  const day = dailyDay(Number(match[2]), Boolean(match[1]))
   if (!day) {
     replaceScreen("daily")
     return null
@@ -334,7 +338,10 @@ function openDaily(day) {
 }
 
 watch(dailyFocus, focus => {
-  if (!focus || focus.seed || focus.day === todayUtc()) {
+  if (focus) {
+    dailyMode.value = isHard(focus.day) ? "hard" : "normal"
+  }
+  if (!focus || focus.seed || keyDay(focus.day) === todayUtc()) {
     return
   }
   fetchDaily(focus.day).then(({ day, seed }) => {
@@ -351,35 +358,57 @@ watch(dailyFocus, focus => {
 })
 
 function loadDailyHistory() {
-  fetchDailyHistory().then(days => dailyHistory.value = days, error => console.warn(error))
+  for (const mode of ["normal", "hard"]) {
+    fetchDailyHistory(mode === "hard").then(days => dailyHistory.value = Object.assign({}, dailyHistory.value, { [mode]: days }), error => console.warn(error))
+  }
 }
 
 watch(dailyPage, open => {
   if (open) {
     loadDaily()
+    loadDaily(true)
     loadDailyHistory()
   }
 })
 
-async function loadDaily() {
-  if (daily.value && Date.now() < daily.value.next) {
-    return daily.value
+function setDailyMode(mode) {
+  dailyMode.value = mode
+  writeStore(DAILY_MODE, mode)
+  if (dailyFocus.value && isHard(dailyFocus.value.day) !== (mode === "hard")) {
+    replaceScreen("daily")
+    dailyFocus.value = null
+  }
+}
+
+function cardOf(today) {
+  return today ? { day: today.day, title: dayLabel(today.day), played: Boolean(dailyResults.value[today.day]), result: dailyResults.value[today.day] || null, average: today.average, next: today.next, progress: dailyProgress.value.includes(today.day), finished: dailyFinished.value.includes(today.day) } : null
+}
+
+function goDaily(mode) {
+  setDailyMode(mode)
+  goTo("daily")
+}
+
+async function loadDaily(hard = false) {
+  const today = hard ? hardDaily : daily
+  if (today.value && Date.now() < today.value.next) {
+    return today.value
   }
   try {
-    daily.value = await fetchDaily()
+    today.value = await fetchDaily(null, null, { hard })
   } catch (error) {
     console.warn(error)
     return null
   }
-  const result = dailyResults.value[daily.value.day]
+  const result = dailyResults.value[today.value.day]
   if (result) {
-    fetchDaily(daily.value.day, result.score).then(({ day, percentile, players, average, spread }) => saveDailyResult(day, Object.assign({}, result, { percentile, players, average, spread })), error => console.warn(error))
+    fetchDaily(today.value.day, result.score).then(({ day, percentile, players, average, spread }) => saveDailyResult(day, Object.assign({}, result, { percentile, players, average, spread })), error => console.warn(error))
   }
-  return daily.value
+  return today.value
 }
 
-async function playDaily() {
-  const today = await loadDaily()
+async function playDaily(hard = false) {
+  const today = await loadDaily(hard)
   if (!today) {
     return
   }
@@ -1211,7 +1240,7 @@ function saveGame() {
 
 function gameParams() {
   const params = new URLSearchParams(location.search)
-  return { seed: params.get("seed"), id: params.get("id"), daily: dailyDay(Number(params.get("daily"))) }
+  return { seed: params.get("seed"), id: params.get("id"), daily: dailyOfParams(params) }
 }
 
 function sameGame(entry, { seed, id, daily: day }) {
@@ -1389,7 +1418,7 @@ async function submitGuess() {
   const round = game.rounds[game.index]
   const { entry, spot } = scoreGuess(round, { x: game.guess.x, y: game.guess.y })
   if (!found.value.has(round.name)) {
-    recordGuess(round.name, { score: entry.score, game: spot.layer.game, x: Math.round(spot.worldX * 10) / 10, y: Math.round(spot.worldY * 10) / 10 })
+    recordGuess(round.name, { score: entry.score, game: spot.layer.game, x: Math.round(spot.worldX * 10) / 10, y: Math.round(spot.worldY * 10) / 10, mode: modeOf(game.rules) === "hard" ? "hard" : null })
   }
   await finishRound(round, entry)
 }
@@ -1413,7 +1442,7 @@ let resultsToken = 0
 
 async function resultsSnapshot() {
   const params = new URLSearchParams(location.search)
-  const day = params.has("daily") ? dailyDay(Number(params.get("daily"))) : null
+  const day = params.has("daily") ? dailyOfParams(params) : null
   let code = params.get("seed")
   if (params.has("daily")) {
     if (!day) {
@@ -1516,7 +1545,7 @@ function playSharedFirst() {
   const snapshot = resultsGate.value
   resultsGate.value = null
   if (snapshot.daily) {
-    startDaily(snapshot.daily, snapshot.seed, snapshot.daily === todayUtc() && !dailyResults.value[snapshot.daily])
+    startDaily(snapshot.daily, snapshot.seed, keyDay(snapshot.daily) === todayUtc() && !dailyResults.value[snapshot.daily])
   } else {
     playSeed(snapshot.seed)
   }
@@ -1739,16 +1768,16 @@ async function showSummary(record = true) {
   if (game.daily) {
     const result = dailyResults.value[game.daily]
     const state = game.shared ? "shared" : game.dailyScored ? "working" : result?.score === game.total ? "scored" : "replay"
-    summary.value.daily = Object.assign({ day: game.daily, title: `Daily · ${dayLabel(game.daily)}`, state, score: game.total, result: result || null }, state === "scored" ? result : {})
+    summary.value.daily = Object.assign({ day: game.daily, title: `${dailyName(game.daily)} · ${dayLabel(game.daily)}`, state, score: game.total, result: result || null }, state === "scored" ? result : {})
     if (game.dailyScored) {
       game.dailyScored = false
       saveGame()
       submitDaily(game.daily, game.total, guessCode(game.results))
     } else if (state === "replay" || state === "shared") {
       const shown = summary.value
-      fetchDaily(game.daily, game.total, { unsaved: true }).then(({ day, percentile, players, spread }) => {
+      fetchDaily(game.daily, game.total, { unsaved: true }).then(({ day, percentile, spread }) => {
         if (summary.value === shown && day === shown.daily.day) {
-          summary.value.daily = Object.assign({}, summary.value.daily, { percentile, players, spread })
+          summary.value.daily = Object.assign({}, summary.value.daily, { percentile, spread })
         }
       }, error => console.warn(error))
     }
@@ -1967,10 +1996,14 @@ function onKey(event) {
 
 onMounted(async () => {
   loadDaily()
+  loadDaily(true)
   clockTimer = setInterval(() => {
     clockNow.value = Date.now()
     if (daily.value && clockNow.value >= daily.value.next) {
       loadDaily()
+    }
+    if (hardDaily.value && clockNow.value >= hardDaily.value.next) {
+      loadDaily(true)
     }
   }, CLOCK_TICK_MS)
   window.addEventListener("keydown", onKey)
@@ -2201,12 +2234,12 @@ onBeforeUnmount(() => {
   <SlideBackdrop ref="backdrop" :active="((isMenu && !atlas && !resultsGate) || intro) && !restoring && !booting" :timer="isMenu && !atlas && !resultsGate && !restoring && !booting" :caption="!choosing" :dock="homeShown" />
   <AtlasScreen :visible="isMenu && atlas && !viewing" :ready="atlasReady" :found="foundRounds.length" :total="pool.length" :dev="devMode" :tab="mapTab" :list-tab="listTab" :rows="atlasRows" :picked="atlasPicked" :hovered="atlasHovered" :sort="atlasSort" :click-mode="atlasClick" @tab="setMapTab" @sort="setAtlasSort" @click-mode="setAtlasClick" @pick="pickAtlasRow" @hover="name => atlasHovered = name" />
   <ChallengeScreen :visible="isMenu && Boolean(challenge) && !booting && !restoring" :ready="canPlay" :rules="challenge?.seed.rules" :games="challenge?.seed.games" :rounds="challenge?.seed.rounds.length || 0" :time="challenge?.seed.time || 0" :score="challenge?.score" :error="seedError" @play="playChallenge" />
-  <HomeScreen :visible="homeShown" :count="counts.both" :found="found.size" :ready="canPlay" :best="overall.best" :last="overall.last" :average="overall.average" :daily="dailyCard" :now="clockNow" @play="goGames" @daily="goTo('daily')" @play-daily="playDaily" @daily-results="openDailyResults(dailyCard.day)" @scores="goTo('scores')" @privacy="goTo('privacy')" @atlas="goAtlas" @fold="bottom => homeFold = bottom" />
+  <HomeScreen :visible="homeShown" :count="counts.both" :found="found.size" :ready="canPlay" :best="overall.best" :last="overall.last" :average="overall.average" :daily="dailyCard" :hard-daily="hardDailyCard" :daily-mode="dailyMode" :now="clockNow" @play="goGames" @daily="goDaily(dailyMode)" @daily-mode="setDailyMode" @play-daily="playDaily(dailyMode === 'hard')" @daily-results="day => openDailyResults(day)" @scores="goTo('scores')" @privacy="goTo('privacy')" @atlas="goAtlas" @fold="bottom => homeFold = bottom" />
   <GamesScreen :visible="isMenu && !challenge && choosing && !(pickingAreas && phone)" back @back="goBack" :phone="phone" @customise="goTo('areas')" :ready="canPlay" :counts="counts" :location-counts="locationCounts" :available="choices.length" :games="games" :preview="previewGame" :lit="litAreas" :lit-tribes="litTribes" :tribe-areas="tribeAreas" :frames="tribeFrames" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" :seed="seedInput" :seed-error="seedError" @games="setGames" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" @seed="openChallenge" />
   <AreasScreen :visible="isMenu && !challenge && choosing && pickingAreas && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :location-counts="locationCounts" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" />
   <ScoresScreen :visible="isMenu && !challenge && scoresPage" back @back="goBack" :groups="breakdown" @best="viewBest" @replay="replay" />
   <PrivacyScreen :visible="isMenu && !challenge && privacyPage" back @back="goBack" />
-  <DailyScreen :visible="isMenu && !challenge && dailyPage" back @back="goBack" :ready="canPlay" :today="daily" :focus="dailyFocus" :results="dailyResults" :progress="dailyProgress" :finished="dailyFinished" :history="dailyHistory" :now="clockNow" :max="ROUNDS * MAX_POINTS" @play="playDaily" @replay="row => startDaily(row.day, row.seed)" @open="openDaily" @today="goTo('daily')" @results="openDailyResults" />
+  <DailyScreen :visible="isMenu && !challenge && dailyPage" back @back="goBack" :ready="canPlay" :mode="dailyMode" :today="dailyMode === 'hard' ? hardDaily : daily" :focus="dailyFocus" :results="dailyResults" :progress="dailyProgress" :finished="dailyFinished" :history="dailyHistory[dailyMode]" :now="clockNow" :max="ROUNDS * MAX_POINTS" @mode="setDailyMode" @play="playDaily(dailyMode === 'hard')" @replay="row => startDaily(row.day, row.seed)" @open="openDaily" @today="goTo('daily')" @results="openDailyResults" />
   <SetupScreen :visible="isMenu && !challenge && setup && !(customising && phone)" back @back="goBack" :ready="canPlay" :scored="scored" :available="choices.length" :rounds="roundCount" :games="chosenGames" :mode="mode" :custom-rules="customRules" :best="best" :last="last" :average="average" :phone="phone" :time="timeLimit" @start="newGame" @mode="setMode" @rule="setRule" @time="setTimeLimit" @customise="goTo('customise')" />
   <CustomiseScreen :visible="isMenu && !challenge && setup && customising && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :rounds="roundCount" :custom-rules="customRules" @start="newGame" @rule="setRule" />
   <RoundIntro :visible="intro" :number="status.index" :count="status.count" :progress="status.progress" :label="status.label" :tip="status.tip" :mode="gameMode" :time="gameTime" :countdown="status.countdown" :steps="COUNTDOWN" :waiting="status.waiting" :held="status.held" @begin="startHeld" />

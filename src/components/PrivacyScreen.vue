@@ -10,7 +10,7 @@
     <h1 class="screen-title rise" style="--i: 2"><span>Privacy</span><span class="outline">Policy</span></h1>
     <section class="rise" style="--i: 3">
       <h2 class="caps">Guesses</h2>
-      <p>When you finish a round, your guess is saved: which photosphere it was, your score and where you placed your marker. Daily Challenge scores are saved with only the day and the score. Nothing else is sent with them, so they cannot be linked back to you. Because of this, there is also no way to find or remove one player's guesses.</p>
+      <p>When you finish a round, your guess is saved: which photosphere it was, your score, where you placed your marker and whether you were playing on Hard. Daily Challenge scores are saved with only the day and the score. Nothing else is sent with them, so they cannot be linked back to you. Because of this, there is also no way to find or remove one player's guesses.</p>
       <p>They are used to work out how difficult each photosphere is, to draw the player guess heatmaps, and to show how everyone scored on each Daily Challenge.</p>
     </section>
     <section class="rise" style="--i: 4">
@@ -28,7 +28,7 @@
     <section class="rise" style="--i: 7">
       <h2 class="caps">Contact</h2>
       <p>Horizon Wayfinder is made by Ewan Howell. For anything about your data, email <a href="mailto:contact@ewanhowell.com">contact@ewanhowell.com</a>.</p>
-      <p class="updated">Last updated 3 December 2026</p>
+      <p class="updated">Last updated 4 December 2026</p>
     </section>
   </MenuScreen>
 </template>

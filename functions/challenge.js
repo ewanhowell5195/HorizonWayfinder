@@ -5,7 +5,7 @@ export async function onRequestGet({ request, env }) {
   const url = new URL(request.url)
   const game = url.pathname.replace(/\/$/, "") === "/game"
   const daily = game && /^\d+$/.test(url.searchParams.get("daily") ?? "") ? Number(url.searchParams.get("daily")) : null
-  const detail = daily === null ? challengeDetail(url.search, url.origin) : dailyDetail(daily, "", url.origin)
+  const detail = daily === null ? challengeDetail(url.search, url.origin) : dailyDetail(daily, "", url.origin, url.searchParams.has("hard"))
   if (!detail) {
     return env.ASSETS.fetch(request)
   }

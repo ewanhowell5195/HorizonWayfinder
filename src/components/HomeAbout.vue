@@ -8,9 +8,10 @@ import ArrowIcon from "./ArrowIcon.vue"
 import DailyGraph from "./DailyGraph.vue"
 import HomeSphere from "./HomeSphere.vue"
 
-const props = defineProps({ visible: Boolean, count: Number, ready: Boolean, daily: Object, now: Number })
-const emit = defineEmits(["play", "privacy", "daily", "play-daily", "daily-results"])
+const props = defineProps({ visible: Boolean, count: Number, ready: Boolean, daily: Object, mode: String, now: Number })
+const emit = defineEmits(["play", "privacy", "mode", "history", "play-daily", "daily-results"])
 const DAILY_MAX = ROUNDS * MAX_POINTS
+const MODES = [["normal", "Normal"], ["hard", "Hard"]]
 const result = computed(() => props.daily?.result ?? null)
 const until = computed(() => props.daily ? untilLabel(props.daily.next - props.now) : "-")
 // the play area masks in public/map at the fog edge's midpoint, both games together
@@ -28,7 +29,11 @@ function number(value) {
 }
 
 function playDaily() {
-  emit(props.daily?.finished ? "daily-results" : "play-daily")
+  if (props.daily?.finished) {
+    emit("daily-results", props.daily.day)
+  } else {
+    emit("play-daily")
+  }
 }
 
 function loadNumbers() {
@@ -87,16 +92,18 @@ const SHOTS = [
       <div class="daily-text">
         <p class="eyebrow">{{ daily ? daily.title : "Every day" }}</p>
         <h2 class="about-title"><span>Daily</span><span class="outline">Challenge</span></h2>
-        <p class="lede">Five photospheres, the same for everyone. Your first try is scored and ranked against everyone else who plays that day. A new one starts every midnight UTC.</p>
+        <p class="lede">Five photospheres, the same for everyone. Your first try is scored and ranked against everyone else who plays that day. The hard daily has five more with a fixed view. New ones start every midnight UTC.</p>
         <div class="button-row">
-          <button class="action" type="button" :disabled="!ready || !daily" @click="playDaily">{{ daily?.finished ? "View results" : daily?.progress ? "Continue" : result ? "Replay" : "Play the Daily" }}<ArrowIcon /></button>
-          <button class="secondary action" type="button" @click="emit('daily')">Past dailies</button>
+          <button class="action" type="button" :disabled="!ready || !daily" @click="playDaily">{{ daily?.finished ? "View results" : daily?.progress ? "Continue" : result ? "Replay" : mode === "hard" ? "Play the Hard Daily" : "Play the Daily" }}<ArrowIcon /></button>
+          <button class="secondary action" type="button" @click="emit('history')">Daily History</button>
         </div>
       </div>
       <div class="panel daily-card">
+        <div class="modes" role="radiogroup" aria-label="Which daily">
+          <button v-for="[id, name] in MODES" :key="id" type="button" role="radio" :class="{ selected: mode === id }" :aria-checked="mode === id" @click="emit('mode', id)">{{ name }}</button>
+        </div>
         <div class="stat-row daily-numbers">
-          <div class="stat-block"><small class="label">Played today</small><strong>{{ number(daily?.players) }}</strong></div>
-          <div class="stat-block"><small class="label">Average</small><strong>{{ number(daily?.average) }}</strong></div>
+          <div class="stat-block"><small class="label">Today's average score</small><strong>{{ number(daily?.average) }}</strong></div>
           <div class="stat-block"><small class="label">Next daily</small><strong>{{ until }}</strong></div>
         </div>
         <div class="daily-yours">
@@ -251,6 +258,31 @@ h3 {
   display: grid;
   gap: 28px;
   padding: clamp(22px, 3vw, 36px);
+}
+
+.modes {
+  display: flex;
+  gap: 4px;
+}
+
+.modes button {
+  padding: 8px 18px;
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.04);
+  user-select: none;
+  transition: color 0.2s ease, background 0.2s ease;
+}
+
+.modes button:hover {
+  color: var(--text);
+  filter: none;
+}
+
+.modes button.selected {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .daily-numbers {

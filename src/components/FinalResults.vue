@@ -207,7 +207,7 @@ defineExpose({ room, skip })
       <div class="extras collapse" :class="{ open: revealed }" :inert="!revealed">
         <div class="collapse-inner">
           <div v-if="daily" class="daily">
-            <small class="label">{{ daily.title }}<template v-if="Number.isInteger(daily.players)"> &middot; {{ daily.players.toLocaleString() }} {{ daily.players === 1 ? "player" : "players" }}</template></small>
+            <small class="label">{{ daily.title }}</small>
             <p v-if="daily.state === 'shared'" class="daily-note">Shared results</p>
             <p v-else-if="daily.state === 'replay'" class="daily-note">{{ daily.result ? `Replay, not saved · your daily score was ${daily.result.score.toLocaleString()}` : "Not saved" }}</p>
             <DailyGraph :spread="daily.spread" :score="daily.score" :max="max" :percentile="daily.percentile" :animate="playing" :ready="revealed" />

@@ -746,6 +746,23 @@ a.mark[href]:hover {
   height: 100%;
 }
 
+.easy-tooltip {
+  --easy-tooltip-background-color: rgba(10, 12, 16, 0.95);
+  --easy-tooltip-text-color: #e8eaed;
+  --easy-tooltip-border-color: rgba(255, 255, 255, 0.12);
+  --easy-tooltip-border-radius: 0px;
+  --easy-tooltip-padding: 8px 12px;
+  --easy-tooltip-max-width: 280px;
+  --easy-tooltip-distance: 10px;
+  --easy-tooltip-arrow-size: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.easy-tooltip .easy-tooltip-text {
+  text-align: left;
+}
+
 .map-tooltip {
   position: absolute;
   left: 0;
