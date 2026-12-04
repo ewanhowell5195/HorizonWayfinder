@@ -1267,8 +1267,8 @@ async function restoreGame(saved, { smooth = false } = {}) {
     return
   }
   backdrop.value.cycle(false)
+  summary.value = null
   if (smooth) {
-    summary.value = null
     phase.value = game.state
   }
   mapWaiting.value = !smooth
@@ -1845,6 +1845,9 @@ function resumeGame() {
   scoresPage.value = false
   privacyPage.value = false
   phase.value = paused.phase
+  if (phase.value === "summary" && summary.value) {
+    summary.value.settled = false
+  }
   intro.value = introRunning
   paused = null
   backdrop.value.cycle(false)
