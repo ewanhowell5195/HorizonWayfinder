@@ -12,6 +12,7 @@ const HEAT_NEIGHBOUR_METRES = 1000
 const HEAT_PIXELS_PER_UNIT = 16
 const HEAT_MAX_PIXELS = 2048
 const HEAT_FADE_SECONDS = 0.4
+const HEAT_HALF_HEIGHT_METRES = 10
 const REGION_FILL = 0.35
 const CLOUD_METRES = 16384
 const CLOUD_SPEED = 8
@@ -328,8 +329,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
   let revealAmount = 0
   let revealFrom = null
   let heat = null
-  let heatPoints = null
-  let heatSites = null
+  let heatRequest = null
   let heatShown = false
   let heatAmount = 0
   let heatNext = null
@@ -396,7 +396,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       ensureClouds()
     }
     if (heat) {
-      heat = heatMask(heatPoints, heatSites)
+      heat.texture = heatTexture(heat)
     }
     for (const region of Object.values(regions)) {
       region.texture = regionTexture(region)
@@ -1098,7 +1098,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
         gl.deleteTexture(heat.texture)
         heat = null
         if (heatNext) {
-          showHeat(heatNext.points, heatNext.sites)
+          showHeat(heatNext)
         }
       }
     }
@@ -1572,7 +1572,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       if (!exists(layer, level, i, j)) {
         continue
       }
-      const heights = cache.get(key(layer, level, i, j))?.heights || fillMissing(await fetchHeights(`${root}pyramids/${layer.id}/${level}/${i}_${j}.bin`, MESH + 1), layer, level, i, j)
+      const heights = await tileHeights(layer, level, i, j)
       const box = bounds(layer, level, i, j)
       return sampleDepth(heights, (x - box.x) / box.size, (box.y - y) / box.size)
     }
@@ -2280,16 +2280,38 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
     return { texture, x: minX, y: maxY, width: maxX - minX, height: maxY - minY }
   }
 
-  function showHeat(points, sites) {
+  function showHeat(built) {
     heatNext = null
-    heatPoints = points
-    heatSites = sites
-    heat = heatMask(points, sites)
+    heat = Object.assign({ texture: heatTexture(built) }, built)
     heatAmount = 0
     heatShown = true
   }
 
-  function heatMask(points, sites) {
+  function heatTexture({ pixels, columns, rows }) {
+    const texture = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, columns, rows, 0, gl.RED, gl.UNSIGNED_BYTE, pixels)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4)
+    return texture
+  }
+
+  function tileAt(layer, level, x, y) {
+    const size = tileSize(level)
+    return [Math.floor(((x - layer.offset[0]) / layer.scale - layer.domain.minX) / size), Math.floor((layer.domain.maxY + 1 - (y - layer.offset[1]) / layer.scale) / size)]
+  }
+
+  function tileHeights(layer, level, i, j) {
+    const url = `${root}pyramids/${layer.id}/${level}/${i}_${j}.bin`
+    const loaded = cache.get(key(layer, level, i, j))?.heights
+    return loaded ? Promise.resolve(loaded) : shared(url, () => fetchHeights(url, MESH + 1).then(grid => fillMissing(grid, layer, level, i, j)))
+  }
+
+  async function heatMask(points, sites) {
     const sigma = HEAT_METRES / UNIT_METRES
     const pad = sigma * 3
     const neighbour = HEAT_NEIGHBOUR_METRES / UNIT_METRES
@@ -2301,27 +2323,102 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
     const minY = Math.min(...points.map(p => p.y)) - pad, maxY = Math.max(...points.map(p => p.y)) + pad
     const density = Math.min(HEAT_PIXELS_PER_UNIT, HEAT_MAX_PIXELS / Math.max(maxX - minX, maxY - minY))
     const width = Math.ceil((maxX - minX) * density), height = Math.ceil((maxY - minY) * density)
+    const levels = new Map()
+    const tiles = new Map()
+    points.forEach((point, n) => {
+      const layer = locate(point.x, point.y)?.layer
+      if (!layer) {
+        return
+      }
+      if (!levels.has(layer)) {
+        let level = 0
+        while (level + 1 < layer.levels && tileSize(level + 1) * layer.scale / MESH <= 0.5 / density) {
+          level++
+        }
+        levels.set(layer, level)
+      }
+      const level = levels.get(layer)
+      const reach = sigmas[n] * 3
+      const [i0, j0] = tileAt(layer, level, point.x - reach, point.y + reach)
+      const [i1, j1] = tileAt(layer, level, point.x + reach, point.y - reach)
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          if (exists(layer, level, i, j)) {
+            tiles.set(key(layer, level, i, j), { layer, level, i, j, heights: null })
+          }
+        }
+      }
+    })
+    await Promise.all(Array.from(tiles.values(), tile => tileHeights(tile.layer, tile.level, tile.i, tile.j).then(heights => tile.heights = heights, error => console.warn(error))))
+    function terrain(x, y) {
+      for (const [layer, level] of levels) {
+        const [i, j] = tileAt(layer, level, x, y)
+        const tile = tiles.get(key(layer, level, i, j))
+        if (tile?.heights) {
+          const box = bounds(layer, level, i, j)
+          return sampleDepth(tile.heights, (x - box.x) / box.size, (box.y - y) / box.size)
+        }
+      }
+      return null
+    }
     const sum = new Float32Array(width * height)
+    const known = new Float32Array(width * height)
+    const first = new Float32Array(width * height)
+    const second = new Float32Array(width * height)
     points.forEach((point, n) => {
       const reach = sigmas[n] * 3 * density, spread = 2 * (sigmas[n] * density) ** 2
       const cx = (point.x - minX) * density, cy = (maxY - point.y) * density
+      const level = terrain(point.x, point.y)
       for (let y = Math.max(0, Math.floor(cy - reach)); y < Math.min(height, Math.ceil(cy + reach)); y++) {
         for (let x = Math.max(0, Math.floor(cx - reach)); x < Math.min(width, Math.ceil(cx + reach)); x++) {
-          sum[y * width + x] += Math.exp(-((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) / spread)
+          const at = y * width + x
+          const weight = Math.exp(-((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2) / spread)
+          sum[at] += weight
+          if (level !== null) {
+            known[at] += weight
+            first[at] += weight * level
+            second[at] += weight * level * level
+          }
         }
       }
     })
     const peak = sum.reduce((max, value) => Math.max(max, value), 0)
-    const texture = gl.createTexture()
-    gl.bindTexture(gl.TEXTURE_2D, texture)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, Uint8Array.from(sum, value => Math.round(Math.sqrt(value / peak) * 255)))
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4)
-    return { texture, x: minX, y: maxY, width: maxX - minX, height: maxY - minY }
+    const pixels = new Uint8Array(width * height)
+    for (let row = 0; row < height; row++) {
+      for (let column = 0; column < width; column++) {
+        const at = row * width + column
+        let value = Math.sqrt(sum[at] / peak)
+        if (value * 255 < 0.5) {
+          continue
+        }
+        const ground = known[at] ? terrain(minX + (column + 0.5) / density, maxY - (row + 0.5) / density) : null
+        if (ground !== null) {
+          const mean = first[at] / known[at]
+          const spread = Math.sqrt(Math.max(second[at] / known[at] - mean * mean, 0)) * DEPTH_METRES
+          const rise = (ground - mean) * DEPTH_METRES
+          value *= 1 - known[at] / sum[at] * (1 - 2 ** (-rise * rise / (HEAT_HALF_HEIGHT_METRES ** 2 + spread * spread)))
+        }
+        pixels[at] = Math.round(value * 255)
+      }
+    }
+    return { pixels, columns: width, rows: height, x: minX, y: maxY, width: maxX - minX, height: maxY - minY }
+  }
+
+  function applyHeat(next) {
+    heatNext = next
+    if (heat && heatAmount > 0) {
+      heatShown = false
+    } else {
+      if (heat) {
+        gl.deleteTexture(heat.texture)
+        heat = null
+      }
+      heatShown = false
+      if (heatNext) {
+        showHeat(heatNext)
+      }
+    }
+    needsDraw = true
   }
 
   function regionPixels({ index, colours, width, height }) {
@@ -2430,20 +2527,16 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       needsDraw = true
     },
     setHeat(points, sites = []) {
-      heatNext = points?.length ? { points, sites } : null
-      if (heat && heatAmount > 0) {
-        heatShown = false
-      } else {
-        if (heat) {
-          gl.deleteTexture(heat.texture)
-          heat = null
-        }
-        heatShown = false
-        if (heatNext) {
-          showHeat(points, sites)
-        }
+      const request = heatRequest = {}
+      if (!points?.length) {
+        applyHeat(null)
+        return
       }
-      needsDraw = true
+      heatMask(points, sites).then(built => {
+        if (heatRequest === request) {
+          applyHeat(built)
+        }
+      }, error => console.warn(error))
     },
     setRegions(game, region) {
       if (regions[game]) {
