@@ -4,8 +4,8 @@ const PERFECT_METRES = 25
 // hzd is 2000 m scaled by its world.json piece's diagonal against hfw-main
 const FALLOFF_METRES = { hfw: 2000, hzd: 1598 }
 
-export function points(metres, game) {
-  return metres <= PERFECT_METRES ? MAX_POINTS : Math.round(MAX_POINTS * Math.exp(-(metres - PERFECT_METRES) / FALLOFF_METRES[game]))
+export function points(metres, game, scale = 1) {
+  return metres <= PERFECT_METRES ? MAX_POINTS : Math.round(MAX_POINTS * Math.exp(-(metres - PERFECT_METRES) / (FALLOFF_METRES[game] * scale)))
 }
 
 export function pluralWord(count, word) {

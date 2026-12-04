@@ -29,7 +29,7 @@ import { pointLocation } from "./lib/locations.js"
 import { decodePosition } from "./lib/position.js"
 import { LOCATIONS, MODE_NAMES, MODE_RULES, TIME_LIMITS, TRIBES, fullRules, gamesOf, modeOf, offTribes, SHARED_TRIBES, tribeOn, tribeOrder, tribeRules, tribesOf, wholeGames, withGames } from "./lib/rules.js"
 import { loadGuesses, loadScores, recordGuess, scoreColour } from "./lib/stats.js"
-import { loadTribes, tribeAt } from "./lib/tribes.js"
+import { landBoxes, loadTribes, tribeAt } from "./lib/tribes.js"
 import { decodeScore, decodeSeed, encodeSeed, randomCode, seededRandom, seedLink } from "./lib/seed.js"
 import { useMedia } from "./lib/media.js"
 import { pickView } from "./lib/view.js"
@@ -1434,7 +1434,27 @@ function scoreGuess(round, guess) {
   const spot = bigmap.value.locate(guess.x, guess.y)
   const miss = spot.layer.game !== round.game ? "Wrong game" : spot.layer.id !== answer.layer.id && (spot.layer.id === SEPARATE_PIECE || answer.layer.id === SEPARATE_PIECE) ? "Too far away" : null
   const metres = miss ? null : Math.hypot(spot.worldX - round.x, spot.worldY - round.y)
-  return { entry: { guess, answer: { x: answer.x, y: answer.y }, metres, miss, score: miss ? 0 : points(metres, round.game) }, spot }
+  return { entry: { guess, answer: { x: answer.x, y: answer.y }, metres, miss, score: miss ? 0 : points(metres, round.game, falloffScale(game.rules, round.game, answer.layer.id === SEPARATE_PIECE)) }, spot }
+}
+
+let chosenLand = null
+
+function falloffScale(rules, which, separate) {
+  if (!tribeMaps?.[which]) {
+    return 1
+  }
+  chosenLand ??= landBoxes(tribeMaps, world)
+  function reach(test) {
+    const boxes = chosenLand[which].filter(test).map(entry => entry.box)
+    return boxes.length ? Math.hypot(Math.max(...boxes.map(box => box[2])) - Math.min(...boxes.map(box => box[0])), Math.max(...boxes.map(box => box[3])) - Math.min(...boxes.map(box => box[1]))) : 0
+  }
+  function chosen(entry) {
+    return rules[entry.location] && (rules.tribeNone || tribeOn(rules, entry.tribe))
+  }
+  const full = reach(entry => entry.piece !== SEPARATE_PIECE)
+  const main = reach(entry => entry.piece !== SEPARATE_PIECE && chosen(entry))
+  const covered = separate ? Math.max(main, reach(entry => entry.piece === SEPARATE_PIECE && chosen(entry))) : main
+  return full && covered ? Math.min(covered / full, 1) : 1
 }
 
 function resultsUrl(finished) {
