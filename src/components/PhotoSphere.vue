@@ -56,7 +56,8 @@ defineExpose({
   present: (texture, yaw, pitch) => sphere.present(texture, yaw, pitch),
   discard: texture => sphere.discard(texture),
   setControls: controls => sphere.setControls(controls),
-  setBars: bars => sphere.setBars(bars)
+  setBars: bars => sphere.setBars(bars),
+  setOutline: value => sphere.setOutline(value)
 })
 </script>
 

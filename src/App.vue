@@ -698,6 +698,7 @@ async function viewAtlas(round) {
   const token = ++viewToken
   showStats(round.name)
   sphere.value.setControls({ pan: true, zoom: true })
+  sphere.value.setOutline(false)
   const best = bestGuesses.value[round.name]
   const unfound = !found.value.has(round.name)
   const title = unfound && !devMode.value ? "Unknown" : LOCATIONS.find(location => location.id === round.location)?.name || "This"
@@ -1180,6 +1181,7 @@ async function startRound(countdown = true, resumed = false) {
   presentedRound = current.index
   presentedAtlas = null
   sphere.value.setControls({ pan: current.rules.pan, zoom: current.rules.zoom })
+  sphere.value.setOutline(false)
   sphere.value.setBars(bars.value)
   round.prepared = null
   round.image = null
@@ -1816,6 +1818,7 @@ async function viewRound(index) {
   const title = `Round ${index + 1}`
   showStats(round.name)
   sphere.value.setControls({ pan: true, zoom: true })
+  sphere.value.setOutline(!game.rules.pan)
   if (presentedRound === index) {
     viewing.value = { title, loading: false }
     return

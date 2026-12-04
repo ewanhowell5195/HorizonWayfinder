@@ -15,6 +15,12 @@ const REVEAL_BAND = 0.5
 const LOW_MEMORY = typeof matchMedia === "function" && ((navigator.deviceMemory ?? 8) <= 4 || matchMedia("(pointer: coarse)").matches)
 const FRAME_ASPECT = 16 / 9
 const WIDE_LIMIT = 2.1
+const BASE_FOV = 75
+const OUTLINE_MARGIN = 1.02
+const OUTLINE_PX = 2
+const SNAP_SHARE = 0.1
+const SNAP_FOV = 0.1
+const SNAP_SECONDS = 0.35
 
 const vertexSource = `#version 300 es
   in vec2 position;
@@ -34,6 +40,11 @@ const fragmentSource = `#version 300 es
   uniform sampler2D hatch;
   uniform float hatchSize;
   uniform bool hasHatch;
+  uniform bool hasOutline;
+  uniform float outlineYaw;
+  uniform float outlinePitch;
+  uniform vec2 outlineExtent;
+  uniform float outlineWidth;
   out vec4 color;
   const float PI = 3.14159265358979;
   ${NOISE_REVEAL_GLSL}
@@ -56,6 +67,17 @@ const fragmentSource = `#version 300 es
       float shade = hasHatch ? clamp(((texture(hatch, gl_FragCoord.xy / hatchSize).r - 0.25) / 0.69 - 1.0 + edge) * 50.0, 0.0, 1.0) : edge;
       color.rgb *= shade;
     }
+    if (hasOutline) {
+      vec3 outlineForward = vec3(sin(outlineYaw) * cos(outlinePitch), cos(outlineYaw) * cos(outlinePitch), sin(outlinePitch));
+      vec3 outlineRight = vec3(cos(outlineYaw), -sin(outlineYaw), 0.0);
+      vec3 outlineUp = cross(outlineRight, outlineForward);
+      float depth = dot(dir, outlineForward);
+      vec2 plane = vec2(dot(dir, outlineRight), dot(dir, outlineUp)) / max(depth, 0.0001) / outlineExtent;
+      float reach = max(abs(plane.x), abs(plane.y));
+      float pixel = max(fwidth(reach), 0.000001);
+      float line = clamp(min(reach - 1.0, 1.0 + pixel * outlineWidth - reach) / pixel + 0.5, 0.0, 1.0) * step(0.0, depth) * step(reach, 2.0);
+      color.rgb = mix(color.rgb, 1.0 - color.rgb, line);
+    }
   }`
 
 export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 2 - 0.001, pageScroll = false } = {}) {
@@ -66,7 +88,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     throw new Error("WebGL2 is not available in this browser.")
   }
 
-  const view = { yaw: 0, pitch: 0, fov: 75 }
+  const view = { yaw: 0, pitch: 0, fov: BASE_FOV }
   let viewSize = [canvas.clientWidth, canvas.clientHeight]
   const sizer = new ResizeObserver(([entry]) => viewSize = [entry.contentRect.width, entry.contentRect.height])
   sizer.observe(canvas)
@@ -81,6 +103,9 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
   let framed = false
   let base = { yaw: 0, pitch: 0 }
   let spin = { yaw: 0, pitch: 0 }
+  let outline = false
+  let settling = false
+  let snap = null
   let drift = 0
   let lastMove = 0
   let lastFrame = performance.now()
@@ -110,7 +135,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
       throw new Error(gl.getProgramInfoLog(program))
     }
-    uniforms = Object.fromEntries(["panorama", "resolution", "origin", "yaw", "pitch", "extent", "reveal", "hatch", "hatchSize", "hasHatch"].map(name => [name, gl.getUniformLocation(program, name)]))
+    uniforms = Object.fromEntries(["panorama", "resolution", "origin", "yaw", "pitch", "extent", "reveal", "hatch", "hatchSize", "hasHatch", "hasOutline", "outlineYaw", "outlinePitch", "outlineExtent", "outlineWidth"].map(name => [name, gl.getUniformLocation(program, name)]))
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     const positionLocation = gl.getAttribLocation(program, "position")
@@ -296,6 +321,20 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
         look(speed * dt, 0)
       }
     }
+    if (snap) {
+      const progress = Math.min((now - snap.start) / 1000 / SNAP_SECONDS, 1)
+      const eased = 1 - (1 - progress) ** 3
+      view.yaw = snap.from.yaw + (snap.to.yaw - snap.from.yaw) * eased
+      view.pitch = snap.from.pitch + (snap.to.pitch - snap.from.pitch) * eased
+      view.fov = snap.from.fov + (snap.to.fov - snap.from.fov) * eased
+      needsDraw = true
+      if (progress === 1) {
+        snap = null
+      }
+    } else if (settling && !pointers.size && !spin.yaw && !spin.pitch) {
+      settling = false
+      snapToOutline(now)
+    }
     resize()
     const frame = layout()
     if (frame.engaged !== framed) {
@@ -333,6 +372,15 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     gl.uniform1i(uniforms.hatch, 1)
     gl.uniform1i(uniforms.hasHatch, hatch ? 1 : 0)
     gl.uniform1f(uniforms.hatchSize, HATCH_SCREEN_PX * canvas.width / Math.max(viewSize[0], 1))
+    gl.uniform1i(uniforms.hasOutline, outline ? 1 : 0)
+    if (outline) {
+      const tanHalf = Math.tan(BASE_FOV * Math.PI / 360) * OUTLINE_MARGIN
+      const aspect = viewSize[0] / Math.max(viewSize[1], 1)
+      gl.uniform1f(uniforms.outlineYaw, base.yaw)
+      gl.uniform1f(uniforms.outlinePitch, base.pitch)
+      gl.uniform2f(uniforms.outlineExtent, tanHalf * Math.max(aspect, 1), tanHalf * Math.max(1 / aspect, 1))
+      gl.uniform1f(uniforms.outlineWidth, OUTLINE_PX * canvas.width / Math.max(viewSize[0], 1))
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     onHeading?.(((view.yaw * 180 / Math.PI) % 360 + 360) % 360, view)
     needsDraw = reveal < 1
@@ -349,6 +397,19 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
       keepInFrame(layout().slack)
     }
     needsDraw = true
+  }
+
+  function snapToOutline(now) {
+    const turn = Math.atan2(Math.sin(base.yaw - view.yaw), Math.cos(base.yaw - view.yaw))
+    const target = [Math.sin(turn) * Math.cos(base.pitch), Math.cos(turn) * Math.cos(base.pitch), Math.sin(base.pitch)]
+    const depth = target[1] * Math.cos(view.pitch) + target[2] * Math.sin(view.pitch)
+    const across = target[0]
+    const above = target[2] * Math.cos(view.pitch) - target[1] * Math.sin(view.pitch)
+    const { extent } = layout()
+    if (depth <= 0 || Math.max(Math.abs(across / depth / extent[0]), Math.abs(above / depth / extent[1])) > SNAP_SHARE || Math.abs(view.fov / BASE_FOV - 1) > SNAP_FOV) {
+      return
+    }
+    snap = { start: now, from: { yaw: view.yaw, pitch: view.pitch, fov: view.fov }, to: { yaw: view.yaw + turn, pitch: base.pitch, fov: BASE_FOV } }
   }
 
   function zoom(factor) {
@@ -372,6 +433,8 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     canvas.setPointerCapture(event.pointerId)
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
     spin = { yaw: 0, pitch: 0 }
+    snap = null
+    settling = false
     lastMove = performance.now()
     canvas.classList.toggle("dragging", panning)
     if (pointers.size === 2) {
@@ -422,6 +485,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     lastMove = performance.now()
     if (!pointers.size) {
       canvas.classList.remove("dragging")
+      settling = outline
     }
   }
 
@@ -433,6 +497,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
       return
     }
     event.preventDefault()
+    snap = null
     if (controls.zoom) {
       zoom(Math.exp(event.deltaY * 0.001))
     }
@@ -442,6 +507,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     if (!active || event.target.closest?.("input, textarea")) {
       return
     }
+    snap = null
     const step = 2 * Math.PI / 180
     const panning = canPan()
     if (panning && event.key === "ArrowLeft") {
@@ -474,9 +540,11 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
       replace(next)
       view.yaw = yaw
       view.pitch = pitch
-      view.fov = 75
+      view.fov = BASE_FOV
       base = { yaw, pitch }
       spin = { yaw: 0, pitch: 0 }
+      snap = null
+      settling = false
       revealStart = instant ? -Infinity : performance.now()
       needsDraw = true
       revealed?.()
@@ -505,6 +573,12 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     },
     setBars(value) {
       bars = value
+      needsDraw = true
+    },
+    setOutline(value) {
+      outline = value
+      snap = null
+      settling = false
       needsDraw = true
     }
   }
