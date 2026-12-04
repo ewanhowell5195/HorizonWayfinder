@@ -233,6 +233,7 @@ async function importAll() {
     console.log(`${name}: ${await megabytes(source)} MB -> ${await megabytes(target)} MB${name === original ? "" : `, renamed from ${original}, which was taken`}`)
   })
   await save(index)
+  await fs.promises.writeFile(LATEST, `${JSON.stringify(latest.slice().sort(), null, 2)}\n`)
   console.log(`${imported} imported`)
 }
 
