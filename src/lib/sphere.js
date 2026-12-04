@@ -73,10 +73,12 @@ const fragmentSource = `#version 300 es
       vec3 outlineUp = cross(outlineRight, outlineForward);
       float depth = dot(dir, outlineForward);
       vec2 plane = vec2(dot(dir, outlineRight), dot(dir, outlineUp)) / max(depth, 0.0001) / outlineExtent;
-      float reach = max(abs(plane.x), abs(plane.y));
-      float pixel = max(fwidth(reach), 0.000001);
-      float line = clamp(min(reach - 1.0, 1.0 + pixel * outlineWidth - reach) / pixel + 0.5, 0.0, 1.0) * step(0.0, depth) * step(reach, 2.0);
-      color.rgb = mix(color.rgb, 1.0 - color.rgb, line);
+      vec2 edge = (abs(plane) - 1.0) / max(fwidth(plane), vec2(0.000001));
+      float away = max(edge.x, edge.y);
+      float shown = step(0.0, depth) * step(max(abs(plane.x), abs(plane.y)), 2.0);
+      float light = clamp(min(away, outlineWidth - away) + 0.5, 0.0, 1.0) * shown;
+      float dark = clamp(min(away - outlineWidth, outlineWidth * 2.0 - away) + 0.5, 0.0, 1.0) * shown;
+      color.rgb = mix(mix(color.rgb, vec3(1.0), light), vec3(0.0), dark);
     }
   }`
 
