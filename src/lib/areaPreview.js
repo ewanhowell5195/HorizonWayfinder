@@ -105,12 +105,14 @@ const MAX_TEXTURE = !import.meta.env.SSR && matchMedia("(pointer: coarse)").matc
 const images = new Map()
 const masks = new Map()
 
-async function bitmap(url) {
+let tribeInfo = null
+
+async function bitmap(url, options = {}) {
   const response = await fetch(url)
   if (!response.ok) {
     throw new Error(`${url}: ${response.status}`)
   }
-  return createImageBitmap(await response.blob(), { premultiplyAlpha: "none" })
+  return createImageBitmap(await response.blob(), Object.assign({ premultiplyAlpha: "none" }, options))
 }
 
 function fitted(width, height) {
@@ -140,30 +142,75 @@ function areaImage(area) {
   return images.get(area)
 }
 
+function tribeMask(index, mask, value) {
+  const { width, height } = index
+  const source = index.data
+  const target = mask.data
+  for (let n = 0; n < target.length; n += 4) {
+    target[n] = 0
+    target[n + 3] = 255
+  }
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const n = y * width + x
+      if (source[n * 4] !== value) {
+        continue
+      }
+      target[n * 4] = 255
+      if (x > 0) {
+        target[(n - 1) * 4] = 255
+      }
+      if (x < width - 1) {
+        target[(n + 1) * 4] = 255
+      }
+      if (y > 0) {
+        target[(n - width) * 4] = 255
+      }
+      if (y < height - 1) {
+        target[(n + width) * 4] = 255
+      }
+    }
+  }
+}
+
 function packedMasks(game, tribes) {
   const key = `${game}:${tribes.join()}`
   if (!masks.has(key)) {
-    masks.set(key, Promise.all(tribes.map(tribe => bitmap(`/map/tribes/${game}-${tribe}.webp`))).then(list => {
-      const [width, height] = fitted(list[0].width, list[0].height)
+    tribeInfo ??= fetch("/map/tribes/tribes.json").then(response => response.json())
+    masks.set(key, Promise.all([tribeInfo, bitmap(`/map/tribes/${game}.webp`, { colorSpaceConversion: "none" })]).then(([info, image]) => {
+      const full = document.createElement("canvas")
+      full.width = image.width
+      full.height = image.height
+      const fullContext = full.getContext("2d", { willReadFrequently: true })
+      fullContext.drawImage(image, 0, 0)
+      image.close()
+      const index = fullContext.getImageData(0, 0, full.width, full.height)
+      const mask = fullContext.createImageData(full.width, full.height)
+      const [width, height] = fitted(full.width, full.height)
       const canvas = document.createElement("canvas")
       canvas.width = width
       canvas.height = height
       const context = canvas.getContext("2d", { willReadFrequently: true })
       context.imageSmoothingQuality = "high"
       const packs = []
-      for (let start = 0; start < list.length; start += 4) {
-        const data = new Uint8Array(width * height * 4)
-        list.slice(start, start + 4).forEach((image, channel) => {
-          context.clearRect(0, 0, width, height)
-          context.drawImage(image, 0, 0, width, height)
-          const pixels = context.getImageData(0, 0, width, height).data
-          for (let n = 0; n < width * height; n++) {
-            data[n * 4 + channel] = pixels[n * 4]
-          }
-          image.close()
-        })
-        packs.push(data)
-      }
+      tribes.forEach((tribe, n) => {
+        const value = info[game].tribes.indexOf(tribe) + 1
+        if (!value) {
+          throw new Error(`${game} has no tribe ${tribe}`)
+        }
+        tribeMask(index, mask, value)
+        fullContext.putImageData(mask, 0, 0)
+        context.clearRect(0, 0, width, height)
+        context.drawImage(full, 0, 0, width, height)
+        const pixels = context.getImageData(0, 0, width, height).data
+        if (n % 4 === 0) {
+          packs.push(new Uint8Array(width * height * 4))
+        }
+        const data = packs.at(-1)
+        for (let p = 0; p < width * height; p++) {
+          data[p * 4 + n % 4] = pixels[p * 4]
+        }
+      })
       return { width, height, packs, tribes }
     }))
   }
