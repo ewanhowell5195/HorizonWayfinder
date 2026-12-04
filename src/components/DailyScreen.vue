@@ -8,7 +8,7 @@
   import DailyGraph from "./DailyGraph.vue"
   import MenuScreen from "./MenuScreen.vue"
 
-  const props = defineProps({ visible: Boolean, ready: Boolean, mode: String, today: Object, focus: Object, results: Object, progress: Array, finished: Array, history: Array, now: Number, max: Number })
+  const props = defineProps({ visible: Boolean, ready: Boolean, mode: String, unplayed: { type: Array, default: () => [] }, today: Object, focus: Object, results: Object, progress: Array, finished: Array, history: Array, now: Number, max: Number })
   const emit = defineEmits(["mode", "play", "replay", "open", "today", "results"])
   const MODES = [["normal", "Normal"], ["hard", "Hard"]]
   const MODE_INFO = {
@@ -69,7 +69,7 @@
     <p class="eyebrow rise" style="--i: 1">{{ day ? dayLabel(day) : "Same five for everyone" }}</p>
     <h1 class="screen-title rise" style="--i: 2"><span>Daily</span><span class="outline">Challenge</span></h1>
     <div class="modes rise" style="--i: 3" role="radiogroup" aria-label="Which daily">
-      <button v-for="[id, name] in MODES" :key="id" type="button" role="radio" :class="{ selected: mode === id }" :aria-checked="mode === id" @click="emit('mode', id)">{{ name }}</button>
+      <button v-for="[id, name] in MODES" :key="id" type="button" role="radio" :class="{ selected: mode === id }" :aria-checked="mode === id" @click="emit('mode', id)">{{ name }}<span v-if="unplayed.includes(id)" class="unplayed" title="Not played yet">!</span></button>
     </div>
     <section class="today rise" style="--i: 4">
       <p v-if="!result" class="lede">{{ shown ? `The daily from ${dayLabel(shown.day)}. Same five photospheres as everyone who played it that day.` : "Five photospheres, the same for everyone today. Your first try is scored and ranked against everyone else who plays it." }}</p>

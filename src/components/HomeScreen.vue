@@ -5,7 +5,7 @@ import HomeAbout from "./HomeAbout.vue"
 import MenuScreen from "./MenuScreen.vue"
 import SlapTitle from "./SlapTitle.vue"
 
-const props = defineProps({ visible: Boolean, prerendered: Boolean, count: Number, found: Number, ready: Boolean, best: Number, last: Number, average: Number, daily: Object, hardDaily: Object, dailyMode: String, now: Number })
+const props = defineProps({ visible: Boolean, prerendered: Boolean, count: Number, found: Number, ready: Boolean, best: Number, last: Number, average: Number, daily: Object, hardDaily: Object, dailyMode: String, dailyUnplayed: Array, now: Number })
 const emit = defineEmits(["play", "daily", "daily-mode", "atlas", "fold", "scores", "privacy", "play-daily", "daily-results"])
 const played = computed(() => props.best !== null && props.best !== undefined)
 
@@ -49,7 +49,7 @@ function play() {
       <div id="home-credit"></div>
     </template>
     <template #after>
-      <HomeAbout :visible="visible" :count="count" :ready="ready" :daily="dailyMode === 'hard' ? hardDaily : daily" :mode="dailyMode" :now="now" @play="play" @privacy="emit('privacy')" @mode="mode => emit('daily-mode', mode)" @history="emit('daily')" @play-daily="emit('play-daily')" @daily-results="day => emit('daily-results', day)" />
+      <HomeAbout :visible="visible" :count="count" :ready="ready" :daily="dailyMode === 'hard' ? hardDaily : daily" :mode="dailyMode" :unplayed="dailyUnplayed" :now="now" @play="play" @privacy="emit('privacy')" @mode="mode => emit('daily-mode', mode)" @history="emit('daily')" @play-daily="emit('play-daily')" @daily-results="day => emit('daily-results', day)" />
     </template>
   </MenuScreen>
 </template>

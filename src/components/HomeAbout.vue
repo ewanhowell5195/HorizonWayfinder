@@ -8,7 +8,7 @@ import ArrowIcon from "./ArrowIcon.vue"
 import DailyGraph from "./DailyGraph.vue"
 import HomeSphere from "./HomeSphere.vue"
 
-const props = defineProps({ visible: Boolean, count: Number, ready: Boolean, daily: Object, mode: String, now: Number })
+const props = defineProps({ visible: Boolean, count: Number, ready: Boolean, daily: Object, mode: String, unplayed: { type: Array, default: () => [] }, now: Number })
 const emit = defineEmits(["play", "privacy", "mode", "history", "play-daily", "daily-results"])
 const DAILY_MAX = ROUNDS * MAX_POINTS
 const MODES = [["normal", "Normal"], ["hard", "Hard"]]
@@ -100,7 +100,7 @@ const SHOTS = [
       </div>
       <div class="panel daily-card">
         <div class="modes" role="radiogroup" aria-label="Which daily">
-          <button v-for="[id, name] in MODES" :key="id" type="button" role="radio" :class="{ selected: mode === id }" :aria-checked="mode === id" @click="emit('mode', id)">{{ name }}</button>
+          <button v-for="[id, name] in MODES" :key="id" type="button" role="radio" :class="{ selected: mode === id }" :aria-checked="mode === id" @click="emit('mode', id)">{{ name }}<span v-if="unplayed.includes(id)" class="unplayed" title="Not played yet">!</span></button>
         </div>
         <div class="stat-row daily-numbers">
           <div class="stat-block"><small class="label">Today's average score</small><strong>{{ number(daily?.average) }}</strong></div>
