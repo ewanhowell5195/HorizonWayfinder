@@ -30,9 +30,9 @@ import { decodePosition } from "./lib/position.js"
 import { LOCATIONS, MODE_NAMES, MODE_RULES, TIME_LIMITS, TRIBES, fullRules, gamesOf, modeOf, offTribes, SHARED_TRIBES, tribeOn, tribeOrder, tribeRules, tribesOf, wholeGames, withGames } from "./lib/rules.js"
 import { loadGuesses, loadScores, recordGuess, scoreColour } from "./lib/stats.js"
 import { landBoxes, loadTribes, tribeAt } from "./lib/tribes.js"
-import { decodeScore, decodeSeed, encodeSeed, randomCode, seededRandom, seedLink } from "./lib/seed.js"
+import { decodeScore, decodeSeed, encodeSeed, seededRandom, seedLink } from "./lib/seed.js"
 import { useMedia } from "./lib/media.js"
-import { pickView } from "./lib/view.js"
+import { codeView, pickView, viewCode } from "./lib/view.js"
 import { dailyDay, dailyName, dailyOfParams, dailyPath, dailyQuery, dayLabel, fetchDaily, fetchDailyHistory, isHard, keyDay, postDaily, todayUtc } from "./lib/daily.js"
 import { decodeGuesses, guessCode, resultsPath } from "./lib/results.js"
 
@@ -970,10 +970,7 @@ function prepare(round, current) {
   if (round.prepared || !round.bitmap) {
     return
   }
-  if (!round.view) {
-    round.view = pickView(viewRanges[round.name], seededRandom(round.code))
-  }
-  round.prepared = { texture: sphere.value.upload(round.bitmap), view: round.view }
+  round.prepared = { texture: sphere.value.upload(round.bitmap), view: codeView(round.view) }
   round.bitmap = null
 }
 
@@ -1207,7 +1204,7 @@ function gameSnapshot() {
     daily: game.daily,
     dailyScored: game.dailyScored,
     shared: game.shared,
-    rounds: game.rounds.map(({ name, game: which, x, y, z, code }) => ({ name, game: which, x, y, z, code }))
+    rounds: game.rounds.map(({ name, game: which, x, y, z, view }) => ({ name, game: which, x, y, z, view }))
   }
 }
 
@@ -1250,6 +1247,10 @@ function savedGame(params) {
 }
 
 async function restoreGame(saved, { smooth = false } = {}) {
+  if (saved.rounds.some(round => !Number.isInteger(round.view))) {
+    await loadPool()
+    saved = Object.assign({}, saved, { rounds: saved.rounds.map(round => Number.isInteger(round.view) ? round : Object.assign({}, round, { view: viewCode(pickView(viewRanges[round.name], seededRandom(round.code))) })) })
+  }
   restoring.value = !smooth
   paused = null
   challenge.value = null
@@ -1471,7 +1472,7 @@ async function resultsSnapshot() {
   if (seed.rounds.some(round => !byName.has(round.name))) {
     return null
   }
-  const rounds = seed.rounds.map(round => Object.assign({}, byName.get(round.name), { code: round.code }))
+  const rounds = seed.rounds.map(round => Object.assign({}, byName.get(round.name), { view: round.view }))
   await loadMaps()
   const results = rounds.map((round, n) => scoreGuess(round, guesses[n], fullRules(seed.rules)).entry)
   const played = Boolean(day && dailyResults.value[day]) || rounds.every(round => found.value.has(round.name))
@@ -1492,7 +1493,7 @@ async function resultsSnapshot() {
     daily: day,
     dailyScored: false,
     shared: !played,
-    rounds: rounds.map(({ name, game: which, x, y, z, code: view }) => ({ name, game: which, x, y, z, code: view }))
+    rounds: rounds.map(({ name, game: which, x, y, z, view }) => ({ name, game: which, x, y, z, view }))
   }
 }
 
@@ -1834,7 +1835,8 @@ async function viewRound(index) {
       bitmap.close()
       return
     }
-    sphere.value.present(sphere.value.upload(bitmap), round.view?.yaw || 0, round.view?.pitch || 0)
+    const view = codeView(round.view)
+    sphere.value.present(sphere.value.upload(bitmap), view.yaw, view.pitch)
     presentedRound = index
     presentedAtlas = null
     viewing.value = { title, loading: false }
@@ -1928,7 +1930,7 @@ async function newGame() {
     return
   }
   writeStore("games", games.value)
-  begin(pickRounds(choices.value).map(round => Object.assign({}, round, { code: randomCode() })), rules.value, timeLimit.value)
+  begin(pickRounds(choices.value).map(round => Object.assign({}, round, { view: viewCode(pickView(viewRanges[round.name], Math.random)) })), rules.value, timeLimit.value)
 }
 
 async function playSeed(input, dailyOptions = {}) {
@@ -1944,7 +1946,7 @@ async function playSeed(input, dailyOptions = {}) {
     seedError.value = missing.length === seed.rounds.length ? "None of this seed's photospheres are available any more." : `${missing.length} of this seed's photospheres ${missing.length === 1 ? "is" : "are"} no longer available.`
     return
   }
-  begin(seed.rounds.map(round => Object.assign({}, byName.get(round.name), { code: round.code })), seed.rules, seed.time, dailyOptions)
+  begin(seed.rounds.map(round => Object.assign({}, byName.get(round.name), { view: round.view })), seed.rules, seed.time, dailyOptions)
 }
 
 function toggleBars() {

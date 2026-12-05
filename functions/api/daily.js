@@ -3,12 +3,12 @@ import { MAX_POINTS, ROUNDS } from "../../src/lib/game.js"
 import { ensureGuesses } from "../../src/lib/guesses.js"
 import { MODE_RULES } from "../../src/lib/rules.js"
 import { decodeSeed, encodeSeed, seededRandom } from "../../src/lib/seed.js"
+import { pickView, viewCode } from "../../src/lib/view.js"
 
 const DAY_MS = 86400000
 const FRESH_DAYS = 30
 const SPREAD_METRES = 1500
 const NEAR_WEIGHT = 0.1
-const VIEW_CODES = 36 ** 3
 const PAST_GUESSES = 500
 const MIN_PAST_GUESSES = 100
 const PAST_PLAYERS = 30
@@ -73,23 +73,20 @@ async function pickSeed(env, request, mode, day) {
     picked.push(choice)
     left.splice(left.indexOf(choice), 1)
   }
-  return encodeSeed({ rules: MODE_RULES[mode], time: TIME_LIMIT, rounds: picked.map(round => ({ name: round.name, code: Math.floor(random() * VIEW_CODES) })) })
-}
-
-function timed(seed) {
-  return encodeSeed(Object.assign(decodeSeed(seed), { time: TIME_LIMIT }))
+  const views = await env.ASSETS.fetch(new URL("/photospheres/views.json", request.url)).then(response => response.json())
+  return encodeSeed({ rules: MODE_RULES[mode], time: TIME_LIMIT, rounds: picked.map(round => ({ name: round.name, view: viewCode(pickView(views[round.name], random)) })) })
 }
 
 async function dailySeed(env, request, mode, day) {
   const stored = await storedSeed(env.DB, mode, day)
   if (stored) {
-    return timed(stored)
+    return stored
   }
   if (mode === "hard") {
     await dailySeed(env, request, "normal", day)
   }
   await env.DB.prepare(`INSERT OR IGNORE INTO ${TABLES[mode].seeds} (day, seed) VALUES (?, ?)`).bind(day, await pickSeed(env, request, mode, day)).run()
-  return timed(await storedSeed(env.DB, mode, day))
+  return storedSeed(env.DB, mode, day)
 }
 
 async function pastScores(db, mode, names) {
@@ -162,12 +159,12 @@ export async function onRequestGet({ env, request }) {
   if (params.has("history")) {
     await dailySeed(env, request, mode, dayOf(now))
     const { results } = await env.DB.prepare(`SELECT ${seeds}.day, ${seeds}.seed, COUNT(${scores}.id) AS players, ROUND(AVG(${scores}.score)) AS average FROM ${seeds} LEFT JOIN ${scores} ON ${scores}.day = ${seeds}.day WHERE ${seeds}.day <= ? GROUP BY ${seeds}.day ORDER BY ${seeds}.day DESC LIMIT ?`).bind(dayOf(now), HISTORY_DAYS).all()
-    return Response.json({ days: results.map(row => Object.assign({}, row, { seed: timed(row.seed) })) }, { headers: { "Cache-Control": "no-store" } })
+    return Response.json({ days: results }, { headers: { "Cache-Control": "no-store" } })
   }
   const asked = params.get("day")
   const past = !validDay(asked, now) && /^\d{4}-\d{2}-\d{2}$/.test(asked ?? "") && asked < dayOf(now) ? await storedSeed(env.DB, mode, asked) : null
   const day = validDay(asked, now) || past ? asked : dayOf(now)
-  const seed = past ? timed(past) : await dailySeed(env, request, mode, day)
+  const seed = past ?? await dailySeed(env, request, mode, day)
   const score = Number(params.get("score"))
   if (params.has("score") && Number.isInteger(score) && score >= 0 && score <= ROUNDS * MAX_POINTS) {
     return Response.json(Object.assign({ day, seed, next }, await standing(env, mode, day, seed, score, !params.has("unsaved"))), { headers: { "Cache-Control": "no-store" } })

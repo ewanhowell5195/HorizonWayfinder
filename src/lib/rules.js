@@ -28,10 +28,10 @@ export const TRIBES = [
   { id: "tribeQuen", tribe: "quen", name: "Quen", games: ["hfw"] },
   { id: "tribeFarZenith", tribe: "farZenith", name: "Far Zenith", games: ["hfw"] },
   { id: "tribeNone", tribe: null, name: "No tribe", games: ["hzd", "hfw"] },
-  { id: "tribeNeutral", tribe: "neutral", name: "Neutral", games: ["hzd", "hfw"], since: 5 },
-  { id: "tribeEclipse", tribe: "eclipse", name: "Eclipse", games: ["hzd"], parent: "shadowCarja", since: 5 },
-  { id: "tribeRebels", tribe: "tenakthRebels", name: "Tenakth Rebels", games: ["hfw"], parent: "tenakthAllClans", since: 5 },
-  { id: "tribeBandits", tribe: "bandits", name: "Bandits", games: ["hzd"], since: 5 }
+  { id: "tribeNeutral", tribe: "neutral", name: "Neutral", games: ["hzd", "hfw"] },
+  { id: "tribeEclipse", tribe: "eclipse", name: "Eclipse", games: ["hzd"], parent: "shadowCarja" },
+  { id: "tribeRebels", tribe: "tenakthRebels", name: "Tenakth Rebels", games: ["hfw"], parent: "tenakthAllClans" },
+  { id: "tribeBandits", tribe: "bandits", name: "Bandits", games: ["hzd"] }
 ]
 
 // keys are the ids build_tribes.py makes from the tribe painter's names
