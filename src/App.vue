@@ -1403,14 +1403,14 @@ async function submitGuess() {
     return
   }
   const round = game.rounds[game.index]
-  const { entry, spot } = scoreGuess(round, { x: game.guess.x, y: game.guess.y })
+  const { entry, spot } = scoreGuess(round, { x: game.guess.x, y: game.guess.y }, game.rules)
   if (!found.value.has(round.name)) {
     recordGuess(round.name, { score: entry.score, game: spot.layer.game, x: Math.round(spot.worldX * 10) / 10, y: Math.round(spot.worldY * 10) / 10, mode: modeOf(game.rules) === "hard" ? "hard" : null })
   }
   await finishRound(round, entry)
 }
 
-function scoreGuess(round, guess) {
+function scoreGuess(round, guess, rules) {
   const answer = bigmap.value.place(round.game, round.x, round.y)
   if (!guess) {
     return { entry: { guess: null, answer: { x: answer.x, y: answer.y }, metres: null, miss: "Out of time", score: 0 }, spot: null }
@@ -1418,7 +1418,7 @@ function scoreGuess(round, guess) {
   const spot = bigmap.value.locate(guess.x, guess.y)
   const miss = spot.layer.game !== round.game ? "Wrong game" : spot.layer.id !== answer.layer.id && (spot.layer.id === SEPARATE_PIECE || answer.layer.id === SEPARATE_PIECE) ? "Too far away" : null
   const metres = miss ? null : Math.hypot(spot.worldX - round.x, spot.worldY - round.y)
-  return { entry: { guess, answer: { x: answer.x, y: answer.y }, metres, miss, score: miss ? 0 : points(metres, round.game, falloffScale(game.rules, round.game, answer.layer.id === SEPARATE_PIECE)) }, spot }
+  return { entry: { guess, answer: { x: answer.x, y: answer.y }, metres, miss, score: miss ? 0 : points(metres, round.game, falloffScale(rules, round.game, answer.layer.id === SEPARATE_PIECE)) }, spot }
 }
 
 let chosenLand = null
@@ -1473,7 +1473,7 @@ async function resultsSnapshot() {
   }
   const rounds = seed.rounds.map(round => Object.assign({}, byName.get(round.name), { code: round.code }))
   await loadMaps()
-  const results = rounds.map((round, n) => scoreGuess(round, guesses[n]).entry)
+  const results = rounds.map((round, n) => scoreGuess(round, guesses[n], fullRules(seed.rules)).entry)
   const played = Boolean(day && dailyResults.value[day]) || rounds.every(round => found.value.has(round.name))
   const revealed = readJson(REVEALED_GAMES) || []
   return {
