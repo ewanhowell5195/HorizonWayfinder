@@ -3,8 +3,8 @@
   import { formatDistance } from "../lib/game.js"
   import { useMedia } from "../lib/media.js"
 
-  const props = defineProps({ visible: Boolean, ready: Boolean, found: Number, total: Number, dev: Boolean, tab: String, listTab: String, rows: Array, picked: String, hovered: String, sort: String, clickMode: String })
-  const emit = defineEmits(["tab", "sort", "clickMode", "pick", "hover"])
+  const props = defineProps({ visible: Boolean, ready: Boolean, found: Number, total: Number, dev: Boolean, tab: String, listTab: String, rows: Array, picked: String, hovered: String, sort: String })
+  const emit = defineEmits(["tab", "sort", "pick", "hover"])
   const TABS = [{ id: "map", name: "Map" }, { id: "photospheres", name: "Photospheres" }]
   const SORTS = [
     { id: "newest", name: "Newest found" },
@@ -16,13 +16,11 @@
     { id: "worst", name: "Your worst guess" }
   ]
   const OWN_SORTS = ["best", "worst"]
-  const CLICK_MODES = [{ id: "open", name: "Open" }, { id: "heatmap", name: "Heatmap" }]
   const tabs = computed(() => props.dev ? TABS.concat({ id: "dev", name: "Dev" }) : TABS)
   const phone = useMedia("(max-width: 760px)")
   const sheetOpen = ref(true)
   const listed = computed(() => props.tab !== "map")
   const sideOpen = computed(() => listed.value && (sheetOpen.value || !phone.value))
-  const coloured = computed(() => props.listTab === "dev" || props.clickMode === "heatmap")
   const own = computed(() => props.listTab !== "dev")
   const sorts = computed(() => own.value ? SORTS : SORTS.filter(option => !OWN_SORTS.includes(option.id)))
   const sortShown = computed(() => sorts.value.some(option => option.id === props.sort) ? props.sort : "guesses")
@@ -94,15 +92,9 @@
                 <option v-for="option in sorts" :key="option.id" :value="option.id">{{ option.name }}</option>
               </select>
             </label>
-            <div class="side-click">
-              <span class="label">Click to</span>
-              <div class="toggle" role="radiogroup" aria-label="Clicking a photosphere">
-                <button v-for="option in CLICK_MODES" :key="option.id" type="button" role="radio" :class="{ selected: clickMode === option.id }" :aria-checked="clickMode === option.id" @click="emit('clickMode', option.id)">{{ option.name }}</button>
-              </div>
-            </div>
           </div>
           <div ref="list" class="side-list">
-            <button v-for="row in sorted" :key="`${row.game}-${row.name}`" type="button" class="side-row" :class="{ picked: row.name === picked, hovered: row.name === hovered, coloured, solo: !own }" :style="{ '--row-colour': row.colour }" :data-name="row.name" @click="emit('pick', row.name)" @mouseenter="emit('hover', row.name)" @mouseleave="emit('hover', null)">
+            <button v-for="row in sorted" :key="`${row.game}-${row.name}`" type="button" class="side-row" :class="{ picked: row.name === picked, hovered: row.name === hovered, solo: !own }" :style="{ '--row-colour': row.colour }" :data-name="row.name" @click="emit('pick', row.name)" @mouseenter="emit('hover', row.name)" @mouseleave="emit('hover', null)">
               <span class="row-text">
                 <strong>{{ row.area }}<span v-if="row.tribe"> · {{ row.tribe }}</span></strong>
                 <small>{{ meta(row) }}</small>
@@ -168,7 +160,7 @@
     gap: 4px;
   }
 
-  .atlas-tabs button, .toggle button {
+  .atlas-tabs button {
     flex: 1;
     padding: 8px 16px;
     font-size: 12px;
@@ -178,12 +170,12 @@
     transition: color 0.2s ease, background 0.2s ease;
   }
 
-  .atlas-tabs button:hover, .toggle button:hover {
+  .atlas-tabs button:hover {
     color: var(--text);
     filter: none;
   }
 
-  .atlas-tabs button.selected, .toggle button.selected {
+  .atlas-tabs button.selected {
     color: var(--text);
     background: rgba(255, 255, 255, 0.12);
   }
@@ -217,7 +209,7 @@
     border-bottom: 1px solid var(--border);
   }
 
-  .side-sort, .side-click {
+  .side-sort {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -241,18 +233,6 @@
   .side-sort select option {
     color: var(--text);
     background: #14171c;
-  }
-
-  .toggle {
-    display: flex;
-    gap: 4px;
-  }
-
-  .toggle button {
-    padding: 6px 10px;
-    font-size: 11px;
-    letter-spacing: 0.12em;
-    white-space: nowrap;
   }
 
   .side-list {
@@ -293,12 +273,6 @@
     bottom: 6px;
     width: 3px;
     background: var(--row-colour);
-    opacity: 0;
-    transition: opacity 0.25s ease;
-  }
-
-  .side-row.coloured::before {
-    opacity: 1;
   }
 
   .side-row:hover, .side-row.hovered {

@@ -52,7 +52,6 @@ const DAILY_GAMES = "dailyGames"
 const DAILY_MODE = "dailyMode"
 const CLOCK_TICK_MS = 30000
 const MAP_SORT = "atlasSort"
-const MAP_CLICK = "atlasClick"
 const FOCUS_METRES = 1500
 const SIDEBAR = { width: 320, edge: [20, 0.036, 34], gap: 16 }
 const SIDEBAR_PHONE = { top: 64, height: 0.4, gap: 12 }
@@ -167,7 +166,6 @@ const atlasPicked = ref(null)
 const atlasHovered = ref(null)
 const atlasScores = ref(null)
 const atlasSort = ref(readStore(MAP_SORT) || "newest")
-const atlasClick = ref(readStore(MAP_CLICK) === "heatmap" ? "heatmap" : "open")
 const homeFold = ref(Infinity)
 const menuMark = ref(null)
 const markPush = computed(() => menuMark.value ? Math.min(homeFold.value - menuMark.value.$el.offsetTop - menuMark.value.$el.offsetHeight, 0) : 0)
@@ -199,6 +197,10 @@ const swapView = computed(() => swapped.value && playing.value)
 const infoBar = computed(() => {
   if (phase.value === "summary" && summary.value && focusedRound.value !== null) {
     return { title: `Round ${focusedRound.value + 1}`, focus: true }
+  }
+  const picked = atlas.value && pool.value.find(round => round.name === atlasPicked.value)
+  if (picked) {
+    return Object.assign(atlasInfo(picked), { focus: true })
   }
   return viewing.value && !viewing.value.loading && (phase.value !== "result" || atlas.value) ? viewing.value : null
 })
@@ -568,6 +570,7 @@ function pickAtlas(round, focus = false) {
     setDevParam(round.name)
   }
   atlasPicked.value = round.name
+  showStats(round.name)
   atlasMarkers.forEach(({ element }) => {
     element.classList.toggle("selected", element.dataset.name === round.name)
     element.classList.toggle("dimmed", element.dataset.name !== round.name)
@@ -575,7 +578,7 @@ function pickAtlas(round, focus = false) {
   const place = bigmap.value.place(round.game, round.x, round.y)
   if (focus) {
     const reach = FOCUS_METRES / 256
-    bigmap.value.fit([{ x: place.x - reach, y: place.y - reach }, { x: place.x + reach, y: place.y + reach }], sidebarRoom())
+    bigmap.value.fit([{ x: place.x - reach, y: place.y - reach }, { x: place.x + reach, y: place.y + reach }], Object.assign({ inset: FOCUS_BAR_HEIGHT }, sidebarRoom()))
   }
   bigmap.value.setHeat(null)
   hideClouds(place)
@@ -589,37 +592,16 @@ function pickAtlas(round, focus = false) {
   }, error => console.warn(error))
 }
 
-function clickAtlas(round, focus = false) {
-  if (atlasClick.value === "open") {
-    openView({ atlas: round.name })
-  } else {
-    pickAtlas(round, focus)
-  }
-}
-
 function pickAtlasRow(name) {
   const round = pool.value.find(entry => entry.name === name)
   if (round) {
-    clickAtlas(round, true)
+    pickAtlas(round, true)
   }
 }
 
 function setAtlasSort(sort) {
   atlasSort.value = sort
   writeStore(MAP_SORT, sort)
-}
-
-function setAtlasClick(click) {
-  if (atlasClick.value === click) {
-    return
-  }
-  atlasClick.value = click
-  writeStore(MAP_CLICK, click)
-  if (atlas.value && mapTab.value === "photospheres") {
-    drawAtlas()
-  } else if (click === "open" && atlasPicked.value) {
-    unpickAtlas()
-  }
 }
 
 async function drawAtlas() {
@@ -640,16 +622,15 @@ async function drawAtlas() {
   bigmap.value.setLocations(null)
   applyMapTab()
   const dev = tab === "dev"
-  const coloured = dev || atlasClick.value === "heatmap"
   const points = (photospheres ? atlasRounds.value : []).map(round => {
     const place = bigmap.value.place(round.game, round.x, round.y)
     const stats = scores[round.name]
-    const element = coloured ? devMarker(scoreColour(stats)) : answerMarker()
+    const element = devMarker(scoreColour(stats))
     element.classList.add("atlas")
-    element.title = (LOCATIONS.find(location => location.id === round.location)?.name || "") + (coloured ? `\n${statsLabel(stats)}` : "")
+    element.title = `${LOCATIONS.find(location => location.id === round.location)?.name || ""}\n${statsLabel(stats)}`
     element.dataset.name = round.name
     const dot = element.querySelector(".dot")
-    dot.addEventListener("click", () => clickAtlas(round))
+    dot.addEventListener("click", () => pickAtlas(round))
     dot.addEventListener("mouseenter", () => atlasHovered.value = round.name)
     dot.addEventListener("mouseleave", () => atlasHovered.value = null)
     atlasMarkers.push({ element, marker: bigmap.value.addMarker(element, place.x, place.y) })
@@ -680,7 +661,7 @@ function showStats(name) {
   statsFor = name
   viewStats.value = null
   loadScores().then(scores => {
-    if (statsFor === name && (viewing.value || focusedRound.value !== null)) {
+    if (statsFor === name && (viewing.value || focusedRound.value !== null || atlasPicked.value === name)) {
       viewStats.value = scores[name] || null
     }
   })
@@ -694,14 +675,17 @@ function statsLabel(stats) {
   return `Difficulty ${stats.difficulty} / 10, average score ${stats.average.toLocaleString("en")}, average distance ${formatDistance(stats.distance)}, from ${plays}`
 }
 
+function atlasInfo(round) {
+  const unfound = !found.value.has(round.name)
+  return { title: unfound && !devMode.value ? "Unknown" : LOCATIONS.find(location => location.id === round.location)?.name || "This", best: bestGuesses.value[round.name], unfound }
+}
+
 async function viewAtlas(round) {
   const token = ++viewToken
   showStats(round.name)
   sphere.value.setControls({ pan: true, zoom: true })
   sphere.value.setOutline(false)
-  const best = bestGuesses.value[round.name]
-  const unfound = !found.value.has(round.name)
-  const title = unfound && !devMode.value ? "Unknown" : LOCATIONS.find(location => location.id === round.location)?.name || "This"
+  const { title, best, unfound } = atlasInfo(round)
   if (presentedAtlas === round.name) {
     viewing.value = { title, best, unfound, loading: false }
     return
@@ -1763,7 +1747,7 @@ function toggleFocusView() {
   if (viewing.value) {
     leaveView()
   } else {
-    openView({ round: focusedRound.value })
+    openView(atlas.value ? { atlas: atlasPicked.value } : { round: focusedRound.value })
   }
 }
 
@@ -2244,7 +2228,7 @@ onBeforeUnmount(() => {
     <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :max="summary.max" :mode="gameMode" :share="summary.share" :shared="summary.shared" :daily="summary.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults" />
   </Transition>
   <Transition name="card">
-    <div v-if="infoBar" class="panel viewing" :class="{ mapped: infoBar.focus && !viewing, covered: infoBar.focus && !viewing && narrow && !resultsCollapsed }" :style="{ '--focus-peek': `${focusPeek}px` }">
+    <div v-if="infoBar" class="panel viewing" :class="{ mapped: infoBar.focus && !viewing && !atlas, covered: infoBar.focus && !viewing && !atlas && narrow && !resultsCollapsed }" :style="{ '--focus-peek': `${focusPeek}px` }">
       <span>{{ infoBar.title }} photosphere</span>
       <span v-if="infoBar.unfound" class="viewing-best">You haven't found this one yet</span>
       <span v-else-if="typeof infoBar.best === `number`" class="viewing-best">Your closest guess <strong>{{ formatDistance(infoBar.best) }}</strong></span>
@@ -2256,7 +2240,7 @@ onBeforeUnmount(() => {
   </Transition>
   <MenuMark ref="menuMark" :home="homeShown" :class="{ shown: markShown, instant: firstLoad, stacked: isRound && phone, over: isRound, 'out-of-view': clearView }" :style="{ translate: homeShown && markPush ? `0 ${markPush}px` : null }" @mark="markClick" />
   <SlideBackdrop ref="backdrop" :active="((isMenu && !atlas && !resultsGate) || intro) && !restoring && !booting" :timer="isMenu && !atlas && !resultsGate && !restoring && !booting" :caption="!choosing" :dock="homeShown" />
-  <AtlasScreen :visible="isMenu && atlas && !viewing" :ready="atlasReady" :found="foundRounds.length" :total="pool.length" :dev="devMode" :tab="mapTab" :list-tab="listTab" :rows="atlasRows" :picked="atlasPicked" :hovered="atlasHovered" :sort="atlasSort" :click-mode="atlasClick" @tab="setMapTab" @sort="setAtlasSort" @click-mode="setAtlasClick" @pick="pickAtlasRow" @hover="name => atlasHovered = name" />
+  <AtlasScreen :visible="isMenu && atlas && !viewing" :ready="atlasReady" :found="foundRounds.length" :total="pool.length" :dev="devMode" :tab="mapTab" :list-tab="listTab" :rows="atlasRows" :picked="atlasPicked" :hovered="atlasHovered" :sort="atlasSort" @tab="setMapTab" @sort="setAtlasSort" @pick="pickAtlasRow" @hover="name => atlasHovered = name" />
   <ChallengeScreen :visible="isMenu && Boolean(challenge) && !booting && !restoring" :ready="canPlay" :rules="challenge?.seed.rules" :games="challenge?.seed.games" :rounds="challenge?.seed.rounds.length || 0" :time="challenge?.seed.time || 0" :score="challenge?.score" :error="seedError" @play="playChallenge" />
   <HomeScreen :visible="homeShown" :count="counts.both" :found="found.size" :ready="canPlay" :best="overall.best" :last="overall.last" :average="overall.average" :daily="dailyCard" :hard-daily="hardDailyCard" :daily-mode="dailyMode" :daily-unplayed="dailyUnplayed" :now="clockNow" @play="goGames" @daily="goDaily(dailyMode)" @daily-mode="setDailyMode" @play-daily="playDaily(dailyMode === 'hard')" @daily-results="day => openDailyResults(day)" @scores="goTo('scores')" @privacy="goTo('privacy')" @atlas="goAtlas" @fold="bottom => homeFold = bottom" />
   <GamesScreen :visible="isMenu && !challenge && choosing && !(pickingAreas && phone)" back @back="goBack" :phone="phone" @customise="goTo('areas')" :ready="canPlay" :counts="counts" :location-counts="locationCounts" :available="choices.length" :games="games" :preview="previewGame" :lit="litAreas" :lit-tribes="litTribes" :tribe-areas="tribeAreas" :frames="tribeFrames" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" :seed="seedInput" :seed-error="seedError" @games="setGames" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" @seed="openChallenge" />
@@ -2487,12 +2471,14 @@ onBeforeUnmount(() => {
 
 @media (max-width: 899px) {
   .viewing {
-    flex-wrap: wrap;
-    justify-content: center;
-    row-gap: 8px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
     width: max-content;
+    min-width: min(300px, calc(100vw - 24px));
     max-width: calc(100vw - 24px);
-    padding: 10px 12px;
+    padding: 12px;
+    text-align: center;
     transition: bottom 0.4s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.3s ease;
   }
 
@@ -2500,8 +2486,23 @@ onBeforeUnmount(() => {
     bottom: calc(var(--focus-peek) + 10px);
   }
 
+  .viewing span {
+    white-space: normal;
+  }
+
+  .viewing > span:first-child {
+    margin-bottom: 2px;
+    font-weight: 600;
+  }
+
+  .viewing .viewing-best {
+    padding-left: 0;
+    border-left: none;
+    font-size: 13px;
+  }
+
   .viewing button {
-    flex: 1 0 100%;
+    margin-top: 8px;
   }
 }
 </style>
