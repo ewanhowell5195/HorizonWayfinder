@@ -100,7 +100,7 @@ const SHOTS = [
       </div>
       <div class="panel daily-card">
         <div class="modes" role="radiogroup" aria-label="Which daily">
-          <button v-for="[id, name] in MODES" :key="id" type="button" role="radio" :class="{ selected: mode === id }" :aria-checked="mode === id" @click="emit('mode', id)">{{ name }}<span v-if="unplayed.includes(id)" class="unplayed" title="Not played yet">!</span></button>
+          <button v-for="[id, name] in MODES" :key="id" type="button" role="radio" :class="{ selected: mode === id }" :aria-checked="mode === id" @click="emit('mode', id)">{{ name }}<span v-if="unplayed.includes(id)" class="unplayed" role="img" title="Not played yet" aria-label="Not played yet"></span></button>
         </div>
         <div class="stat-row daily-numbers">
           <div class="stat-block"><small class="label">Today's average score</small><strong>{{ number(daily?.average) }}</strong></div>

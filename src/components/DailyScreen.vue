@@ -69,7 +69,7 @@
     <p class="eyebrow rise" style="--i: 1">{{ day ? dayLabel(day) : "Same five for everyone" }}</p>
     <h1 class="screen-title rise" style="--i: 2"><span>Daily</span><span class="outline">Challenge</span></h1>
     <div class="modes rise" style="--i: 3" role="radiogroup" aria-label="Which daily">
-      <button v-for="[id, name] in MODES" :key="id" type="button" role="radio" :class="{ selected: mode === id }" :aria-checked="mode === id" @click="emit('mode', id)">{{ name }}<span v-if="unplayed.includes(id)" class="unplayed" title="Not played yet">!</span></button>
+      <button v-for="[id, name] in MODES" :key="id" type="button" role="radio" :class="{ selected: mode === id }" :aria-checked="mode === id" @click="emit('mode', id)">{{ name }}<span v-if="unplayed.includes(id)" class="unplayed" role="img" title="Not played yet" aria-label="Not played yet"></span></button>
     </div>
     <section class="today rise" style="--i: 4">
       <p v-if="!result" class="lede">{{ shown ? `The daily from ${dayLabel(shown.day)}. Same five photospheres as everyone who played it that day.` : "Five photospheres, the same for everyone today. Your first try is scored and ranked against everyone else who plays it." }}</p>
