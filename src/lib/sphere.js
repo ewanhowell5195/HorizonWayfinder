@@ -21,6 +21,7 @@ const OUTLINE_PX = 2
 const SNAP_SHARE = 0.1
 const SNAP_FOV = 0.1
 const SNAP_SECONDS = 0.35
+const SETTLE_IDLE_MS = 250
 
 const vertexSource = `#version 300 es
   in vec2 position;
@@ -106,7 +107,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
   let base = { yaw: 0, pitch: 0 }
   let spin = { yaw: 0, pitch: 0 }
   let outline = false
-  let settling = false
+  let settling = 0
   let snap = null
   let drift = 0
   let lastMove = 0
@@ -333,8 +334,8 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
       if (progress === 1) {
         snap = null
       }
-    } else if (settling && !pointers.size && !spin.yaw && !spin.pitch) {
-      settling = false
+    } else if (settling && now >= settling && !pointers.size && !spin.yaw && !spin.pitch) {
+      settling = 0
       snapToOutline(now)
     }
     resize()
@@ -436,7 +437,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
     spin = { yaw: 0, pitch: 0 }
     snap = null
-    settling = false
+    settling = 0
     lastMove = performance.now()
     canvas.classList.toggle("dragging", panning)
     if (pointers.size === 2) {
@@ -487,8 +488,12 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     lastMove = performance.now()
     if (!pointers.size) {
       canvas.classList.remove("dragging")
-      settling = outline
+      settling = outline ? performance.now() : 0
     }
+  }
+
+  function settleSoon() {
+    settling = outline ? performance.now() + SETTLE_IDLE_MS : 0
   }
 
   canvas.addEventListener("pointerup", endPointer)
@@ -502,6 +507,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     snap = null
     if (controls.zoom) {
       zoom(Math.exp(event.deltaY * 0.001))
+      settleSoon()
     }
   }, { passive: false })
 
@@ -524,7 +530,10 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
       zoom(0.9)
     } else if (controls.zoom && event.key === "-") {
       zoom(1 / 0.9)
+    } else {
+      return
     }
+    settleSoon()
   }, { signal: teardown.signal })
 
   requestAnimationFrame(draw)
@@ -546,7 +555,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
       base = { yaw, pitch }
       spin = { yaw: 0, pitch: 0 }
       snap = null
-      settling = false
+      settling = 0
       revealStart = instant ? -Infinity : performance.now()
       needsDraw = true
       revealed?.()
@@ -580,7 +589,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     setOutline(value) {
       outline = value
       snap = null
-      settling = false
+      settling = 0
       needsDraw = true
     }
   }
