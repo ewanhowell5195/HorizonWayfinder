@@ -57,7 +57,8 @@ defineExpose({
   discard: texture => sphere.discard(texture),
   setControls: controls => sphere.setControls(controls),
   setBars: bars => sphere.setBars(bars),
-  setOutline: value => sphere.setOutline(value)
+  setOutline: value => sphere.setOutline(value),
+  refocus: () => sphere.refocus()
 })
 </script>
 

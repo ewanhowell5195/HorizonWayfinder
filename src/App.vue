@@ -1824,14 +1824,15 @@ async function viewRound(index) {
   const token = ++viewToken
   const round = game.rounds[index]
   const title = `Round ${index + 1}`
+  const outline = !game.rules.pan
   showStats(round.name)
   sphere.value.setControls({ pan: true, zoom: true })
-  sphere.value.setOutline(!game.rules.pan)
+  sphere.value.setOutline(outline)
   if (presentedRound === index) {
-    viewing.value = { title, loading: false }
+    viewing.value = { title, outline, loading: false }
     return
   }
-  viewing.value = { title, loading: true }
+  viewing.value = { title, outline, loading: true }
   try {
     const bitmap = await sphere.value.decode(`/photospheres/${round.name}.avif`)
     if (token !== viewToken) {
@@ -1842,7 +1843,7 @@ async function viewRound(index) {
     sphere.value.present(sphere.value.upload(bitmap), view.yaw, view.pitch)
     presentedRound = index
     presentedAtlas = null
-    viewing.value = { title, loading: false }
+    viewing.value = { title, outline, loading: false }
   } catch (error) {
     console.warn(error)
     if (token === viewToken) {
@@ -2226,7 +2227,7 @@ onBeforeUnmount(() => {
     <LoadingEmblem :key="loadingKey" />
   </div>
   <Transition name="card">
-    <ScoreReveal v-if="phase === `result` && result" ref="resultCard" :class="{ held: mapWaiting }" :key="result.key" :card="result.card" :score="result.shown" :distance="result.distance" :miss="result.miss" :last-round="result.lastRound" :docked="result.docked" :animate="result.animate" :snapped="Boolean(result.snapped)" :viewing="Boolean(viewing)" @next="next" @view="viewResult" @back="leaveView" />
+    <ScoreReveal v-if="phase === `result` && result" ref="resultCard" :class="{ held: mapWaiting }" :key="result.key" :card="result.card" :score="result.shown" :distance="result.distance" :miss="result.miss" :last-round="result.lastRound" :docked="result.docked" :animate="result.animate" :snapped="Boolean(result.snapped)" :viewing="Boolean(viewing)" :refocus="Boolean(viewing?.outline && !viewing.loading)" @next="next" @view="viewResult" @back="leaveView" @refocus="sphere.refocus()" />
   </Transition>
   <ResultsGate v-if="resultsGate" @show="showSharedResults" @play="playSharedFirst" />
   <Transition name="card">
@@ -2239,6 +2240,7 @@ onBeforeUnmount(() => {
       <span v-else-if="typeof infoBar.best === `number`" class="viewing-best">Your closest guess <strong>{{ formatDistance(infoBar.best) }}</strong></span>
       <span v-else-if="infoBar.best" class="viewing-best">{{ MISSED[infoBar.best] }}</span>
       <span v-if="viewStats" class="viewing-best" :title="statsLabel(viewStats)">Average difficulty <strong>{{ viewStats.difficulty }}</strong> / 10</span>
+      <button v-if="viewing?.outline && !viewing.loading" class="secondary" type="button" @click="sphere.refocus()">Refocus view</button>
       <button v-if="infoBar.focus" class="secondary" type="button" @click="toggleFocusView"><SwapText :text="viewing ? 'View map' : 'View photosphere'" /></button>
       <button v-else class="secondary" type="button" @click="leaveView">{{ atlas ? "Back to the map" : "Back to results" }}</button>
     </div>

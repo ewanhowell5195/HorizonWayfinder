@@ -22,6 +22,7 @@ const SNAP_SHARE = 0.1
 const SNAP_FOV = 0.1
 const SNAP_SECONDS = 0.35
 const SETTLE_IDLE_MS = 250
+const REFOCUS_SECONDS = 0.25
 
 const vertexSource = `#version 300 es
   in vec2 position;
@@ -325,7 +326,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
       }
     }
     if (snap) {
-      const progress = Math.min((now - snap.start) / 1000 / SNAP_SECONDS, 1)
+      const progress = Math.min((now - snap.start) / 1000 / snap.seconds, 1)
       const eased = 1 - (1 - progress) ** 3
       view.yaw = snap.from.yaw + (snap.to.yaw - snap.from.yaw) * eased
       view.pitch = snap.from.pitch + (snap.to.pitch - snap.from.pitch) * eased
@@ -402,8 +403,16 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     needsDraw = true
   }
 
+  function turnToBase() {
+    return Math.atan2(Math.sin(base.yaw - view.yaw), Math.cos(base.yaw - view.yaw))
+  }
+
+  function snapTo(now, turn, seconds) {
+    snap = { start: now, seconds, from: { yaw: view.yaw, pitch: view.pitch, fov: view.fov }, to: { yaw: view.yaw + turn, pitch: base.pitch, fov: BASE_FOV } }
+  }
+
   function snapToOutline(now) {
-    const turn = Math.atan2(Math.sin(base.yaw - view.yaw), Math.cos(base.yaw - view.yaw))
+    const turn = turnToBase()
     const target = [Math.sin(turn) * Math.cos(base.pitch), Math.cos(turn) * Math.cos(base.pitch), Math.sin(base.pitch)]
     const depth = target[1] * Math.cos(view.pitch) + target[2] * Math.sin(view.pitch)
     const across = target[0]
@@ -412,7 +421,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     if (depth <= 0 || Math.max(Math.abs(across / depth / extent[0]), Math.abs(above / depth / extent[1])) > SNAP_SHARE || Math.abs(view.fov / BASE_FOV - 1) > SNAP_FOV) {
       return
     }
-    snap = { start: now, from: { yaw: view.yaw, pitch: view.pitch, fov: view.fov }, to: { yaw: view.yaw + turn, pitch: base.pitch, fov: BASE_FOV } }
+    snapTo(now, turn, SNAP_SECONDS)
   }
 
   function zoom(factor) {
@@ -585,6 +594,12 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     setBars(value) {
       bars = value
       needsDraw = true
+    },
+    refocus() {
+      const turn = turnToBase()
+      spin = { yaw: 0, pitch: 0 }
+      settling = 0
+      snapTo(performance.now(), turn, SNAP_SECONDS + Math.max(Math.abs(turn), Math.abs(base.pitch - view.pitch), Math.abs(Math.log(view.fov / BASE_FOV))) * REFOCUS_SECONDS)
     },
     setOutline(value) {
       outline = value
