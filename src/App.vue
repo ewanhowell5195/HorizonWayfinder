@@ -1093,9 +1093,9 @@ async function startRound(countdown = true, resumed = false) {
   current.guess = null
   hasGuess.value = false
   if (!resumed) {
-    current.spent = 0
+    current.started = null
   }
-  timeLeft.value = current.time ? Math.ceil(current.time - current.spent / 1000) : null
+  timeLeft.value = current.time ? Math.max(Math.ceil(current.time - (current.started ? Date.now() - current.started : 0) / 1000), 0) : null
   status.index = current.index + 1
   loadCard(cauldronFor(status.index)).catch(error => console.warn(error))
   status.count = current.rounds.length
@@ -1200,7 +1200,7 @@ function gameSnapshot() {
     results: game.results,
     guess: game.guess && { x: game.guess.x, y: game.guess.y },
     time: game.time,
-    spent: clockSpent(),
+    started: game.started,
     daily: game.daily,
     dailyScored: game.dailyScored,
     shared: game.shared,
@@ -1261,7 +1261,7 @@ async function restoreGame(saved, { smooth = false } = {}) {
   privacyPage.value = false
   focusedRound.value = null
   resultsCollapsed.value = false
-  game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(saved.rules), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, spent: saved.spent || 0, daily: saved.daily || null, dailyScored: Boolean(saved.dailyScored), shared: Boolean(saved.shared) }
+  game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(saved.rules), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, started: saved.started ?? (saved.spent ? Date.now() - saved.spent : null), daily: saved.daily || null, dailyScored: Boolean(saved.dailyScored), shared: Boolean(saved.shared) }
   gameRules.value = game.rules
   gameTime.value = game.time
   status.index = game.index + 1
@@ -1270,7 +1270,7 @@ async function restoreGame(saved, { smooth = false } = {}) {
   if (game.state === "round") {
     const current = game
     preload(current.index)
-    startRound(Boolean(current.time), true)
+    startRound(Boolean(current.time) && !current.started, true)
     restoring.value = false
     if (saved.guess) {
       await loadMaps()
@@ -1338,7 +1338,7 @@ function saveOnLeave() {
 }
 
 function clockSpent() {
-  return clock ? clock.spent + performance.now() - clock.at : game?.spent || 0
+  return game?.started ? Date.now() - game.started : 0
 }
 
 function startClock() {
@@ -1347,7 +1347,11 @@ function startClock() {
     timeLeft.value = null
     return
   }
-  clock = { at: performance.now(), spent: game.spent || 0, timer: 0 }
+  if (!game.started) {
+    game.started = Date.now()
+    saveGame()
+  }
+  clock = { timer: 0 }
   tickClock()
 }
 
@@ -1356,7 +1360,6 @@ function stopClock() {
     return
   }
   clearTimeout(clock.timer)
-  game.spent = clockSpent()
   clock = null
 }
 
@@ -1489,7 +1492,7 @@ async function resultsSnapshot() {
     results,
     guess: null,
     time: seed.time || 0,
-    spent: 0,
+    started: null,
     daily: day,
     dailyScored: false,
     shared: !played,
@@ -1901,7 +1904,7 @@ function begin(rounds, gameRulesValue, time = 0, { daily: day = null, dailyScore
   stopClock()
   paused = null
   const finished = game?.state === "summary"
-  game = { rounds, index: 0, total: 0, results: [], state: "round", guess: null, rules: fullRules(gameRulesValue), games: gamesOf(fullRules(gameRulesValue)), time, spent: 0, daily: day, dailyScored }
+  game = { rounds, index: 0, total: 0, results: [], state: "round", guess: null, rules: fullRules(gameRulesValue), games: gamesOf(fullRules(gameRulesValue)), time, started: null, daily: day, dailyScored }
   rememberRecent(rounds)
   game.seed = encodeSeed(game)
   game.id = Math.random().toString(36).slice(2, 8)
