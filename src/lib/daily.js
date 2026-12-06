@@ -60,6 +60,10 @@ export function todayUtc() {
   return new Date().toISOString().slice(0, 10)
 }
 
+export function yesterdayUtc() {
+  return new Date(Date.now() - DAY_MS).toISOString().slice(0, 10)
+}
+
 export function dailyNumber(key) {
   return Math.round((Date.parse(`${keyDay(key)}T00:00:00Z`) - Date.parse(`${FIRST_DAILY}T00:00:00Z`)) / DAY_MS) + 1
 }

@@ -33,7 +33,7 @@ import { landBoxes, loadTribes, tribeAt } from "./lib/tribes.js"
 import { decodeScore, decodeSeed, encodeSeed, seededRandom, seedLink } from "./lib/seed.js"
 import { useMedia } from "./lib/media.js"
 import { codeView, pickView, viewCode } from "./lib/view.js"
-import { dailyDay, dailyName, dailyOfParams, dailyPath, dailyQuery, dayLabel, fetchDaily, fetchDailyHistory, isHard, keyDay, postDaily, todayUtc } from "./lib/daily.js"
+import { dailyDay, dailyName, dailyOfParams, dailyPath, dailyQuery, dayLabel, fetchDaily, fetchDailyHistory, isHard, keyDay, postDaily, todayUtc, yesterdayUtc } from "./lib/daily.js"
 import { decodeGuesses, guessCode, resultsPath } from "./lib/results.js"
 
 const COUNTDOWN = 3
@@ -314,6 +314,23 @@ function saveDailyResult(day, result) {
   writeStore(DAILY_RESULTS, JSON.stringify(dailyResults.value))
 }
 
+async function refreshDailyResult(key) {
+  const result = dailyResults.value[key]
+  if (!result || result.final || !Number.isInteger(result.players)) {
+    return null
+  }
+  const final = keyDay(key) < yesterdayUtc()
+  try {
+    const { percentile, players, average, spread } = await fetchDaily(key, result.score)
+    const fresh = Object.assign({}, dailyResults.value[key], { percentile, players, average, spread, final })
+    saveDailyResult(key, fresh)
+    return fresh
+  } catch (error) {
+    console.warn(error)
+    return null
+  }
+}
+
 function gameUrl({ seed, id, daily: day }) {
   return `${screenUrl("game")}?${day ? dailyQuery(day) : `seed=${seed}&id=${id}`}`
 }
@@ -371,6 +388,7 @@ watch(dailyPage, open => {
     loadDaily()
     loadDaily(true)
     loadDailyHistory()
+    Object.keys(dailyResults.value).filter(key => keyDay(key) !== todayUtc()).forEach(refreshDailyResult)
   }
 })
 
@@ -403,10 +421,7 @@ async function loadDaily(hard = false) {
     console.warn(error)
     return null
   }
-  const result = dailyResults.value[today.value.day]
-  if (result) {
-    fetchDaily(today.value.day, result.score).then(({ day, percentile, players, average, spread }) => saveDailyResult(day, Object.assign({}, result, { percentile, players, average, spread })), error => console.warn(error))
-  }
+  refreshDailyResult(today.value.day)
   return today.value
 }
 
@@ -1784,6 +1799,13 @@ async function showSummary(record = true) {
       game.dailyScored = false
       saveGame()
       submitDaily(game.daily, game.total, guessCode(game.results))
+    } else if (state === "scored") {
+      const shown = summary.value
+      refreshDailyResult(game.daily).then(fresh => {
+        if (fresh && summary.value === shown) {
+          summary.value.daily = Object.assign({}, summary.value.daily, fresh)
+        }
+      })
     } else if (state === "replay" || state === "shared") {
       const shown = summary.value
       fetchDaily(game.daily, game.total, { unsaved: true }).then(({ day, percentile, players, spread }) => {
