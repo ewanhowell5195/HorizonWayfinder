@@ -8,7 +8,7 @@
   import DailyGraph from "./DailyGraph.vue"
   import MenuScreen from "./MenuScreen.vue"
 
-  const props = defineProps({ visible: Boolean, ready: Boolean, mode: String, unplayed: { type: Array, default: () => [] }, today: Object, focus: Object, results: Object, progress: Array, finished: Array, history: Array, now: Number, max: Number })
+  const props = defineProps({ visible: Boolean, ready: Boolean, mode: String, unplayed: { type: Array, default: () => [] }, today: Object, focus: Object, results: Object, progress: Array, finished: Array, history: Array, otherHistory: Array, now: Number, max: Number })
   const emit = defineEmits(["mode", "play", "replay", "open", "today", "results"])
   const MODES = [["normal", "Normal"], ["hard", "Hard"]]
   const MODE_INFO = {
@@ -30,6 +30,12 @@
   const yours = computed(() => past.value.filter(row => row.result))
   const filter = computed(() => yours.value.length ? picked.value ?? "yours" : "all")
   const rows = computed(() => filter.value === "yours" ? yours.value : past.value)
+  const otherRows = computed(() => {
+    const all = props.otherHistory || []
+    const played = all.filter(row => props.results[row.day])
+    return played.length && (picked.value ?? "yours") === "yours" ? played.length : all.length
+  })
+  const filler = computed(() => Math.max(otherRows.value - rows.value.length, 0))
   const progressShown = ref(props.progress)
   const hard = computed(() => props.mode === "hard")
 
@@ -128,6 +134,9 @@
           <span role="cell">{{ percent(row.result?.percentile) }}</span>
           <span role="cell">{{ score((isToday(row) ? today.average : row.average) ?? row.result?.average) }}</span>
           <span role="cell" class="play"><button v-if="finished.includes(row.day)" class="text-button" type="button" :disabled="!ready" :title="`See your results for the ${dayLabel(row.day)} daily`" @click="emit('results', row.day)">Results<ArrowIcon /></button><button class="text-button" type="button" :disabled="!ready" :title="isToday(row) && !row.result ? `Play today's daily` : `Play the ${dayLabel(row.day)} daily, not saved`" @click="playRow(row)">{{ playLabel(row.day, row.result) }}<ArrowIcon /></button></span>
+        </div>
+        <div v-for="n in filler" :key="`filler-${n}`" class="row filler" aria-hidden="true">
+          <span v-for="cell in 5" :key="cell">&nbsp;</span>
         </div>
       </div>
     </section>
@@ -289,6 +298,11 @@
 
   .row > * + * {
     padding-left: var(--column-gap);
+  }
+
+  .filler > * {
+    visibility: hidden;
+    border-bottom-color: transparent;
   }
 
   .row > .date {
