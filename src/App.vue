@@ -150,7 +150,7 @@ const resultsCollapsed = ref(false)
 const viewStats = ref(null)
 const daily = ref(null)
 const hardDaily = ref(null)
-const dailyMode = ref(readStore(DAILY_MODE) === "hard" ? "hard" : "normal")
+const dailyMode = ref(savedDailyMode())
 const dailyResults = ref(readJson(DAILY_RESULTS) || {})
 const clockNow = ref(Date.now())
 const dailyHistory = ref({ normal: null, hard: null })
@@ -385,6 +385,9 @@ function loadDailyHistory() {
 
 watch(dailyPage, open => {
   if (open) {
+    if (!dailyFocus.value) {
+      dailyMode.value = savedDailyMode()
+    }
     loadDaily()
     loadDaily(true)
     loadDailyHistory()
@@ -392,9 +395,13 @@ watch(dailyPage, open => {
   }
 })
 
+function savedDailyMode() {
+  return readStore(DAILY_MODE) === `hard ${todayUtc()}` ? "hard" : "normal"
+}
+
 function setDailyMode(mode) {
   dailyMode.value = mode
-  writeStore(DAILY_MODE, mode)
+  writeStore(DAILY_MODE, `${mode} ${todayUtc()}`)
   if (dailyFocus.value && isHard(dailyFocus.value.day) !== (mode === "hard")) {
     replaceScreen("daily")
     dailyFocus.value = null
