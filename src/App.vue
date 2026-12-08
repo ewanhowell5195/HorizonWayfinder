@@ -3095,6 +3095,19 @@ onBeforeUnmount(() => {
   left: 10px;
 }
 
+@media (hover: none), (max-width: 640px) {
+  .bigmap :deep(.map-mode) {
+    top: var(--header-top);
+    right: 16px;
+    bottom: auto;
+    left: auto;
+  }
+
+  .bigmap :deep(.map-mode ~ .map-scale) {
+    left: 10px;
+  }
+}
+
 .bigmap.atlas :deep(.map-mode:not([hidden]) ~ .map-elevation) {
   right: 52px;
 }
