@@ -2962,7 +2962,7 @@ onBeforeUnmount(() => {
   </Transition>
   <ResultsGate v-if="resultsGate" @show="showSharedResults" @play="playSharedFirst" />
   <Transition name="card">
-    <DuelResults v-if="phase === `summary` && summary && !viewing && duelGame && duelView && duelPlayers" ref="finalResults" :class="{ held: mapWaiting }" :duel="duelView" :players="duelPlayers" :focused="focusedRound" @settled="summary.settled = true" @view="index => { summary.animate = false; focusRound(index) }">
+    <DuelResults v-if="phase === `summary` && summary && !viewing && duelGame && duelView && duelPlayers" ref="finalResults" :class="{ held: mapWaiting }" :duel="duelView" :players="duelPlayers" :results="summary.board?.game.results" :focused="focusedRound" @settled="summary.settled = true" @view="index => { summary.animate = false; focusRound(index) }">
       <button type="button" :disabled="Boolean(party.state) && !isPartyHost && party.state.phase !== 'lobby'" @click="backToParty">{{ party.state && !isPartyHost && party.state.phase !== "lobby" ? "Waiting for the host" : "Back to party" }}</button>
     </DuelResults>
     <FinalResults v-else-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summaryShown.results" :total="summaryShown.total" :time="summaryShown.time" :max="summary.max" :mode="gameMode" :share="summaryShown.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summaryShown.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults">

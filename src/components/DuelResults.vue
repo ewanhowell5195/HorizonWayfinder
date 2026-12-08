@@ -1,12 +1,13 @@
 <script setup>
   import { computed, onMounted, ref } from "vue"
+  import { distanceLabel } from "../lib/game.js"
   import { DUEL_HEAL_ROUND, DUEL_HEALTH } from "../lib/partyRules.js"
 
   const GRAPH_WIDTH = 320
   const GRAPH_HEIGHT = 120
   const GRAPH_PAD = 6
 
-  const props = defineProps({ duel: Object, players: Array, focused: Number })
+  const props = defineProps({ duel: Object, players: Array, results: Array, focused: Number })
   const emit = defineEmits(["view", "settled"])
 
   const root = ref(null)
@@ -38,10 +39,15 @@
     return GRAPH_PAD + (1 - health / DUEL_HEALTH) * (GRAPH_HEIGHT - GRAPH_PAD * 2)
   }
 
+  function rowDetail(n, id) {
+    const entry = props.results?.[n]?.[id]
+    return entry ? distanceLabel(entry) : "No guess"
+  }
+
   const lines = computed(() => fighters.value.map(player => ({ player, points: Array.from({ length: played.value + 1 }, (_, n) => `${x(n).toFixed(1)},${y(healthAt(player.id, n)).toFixed(1)}`).join(" ") })))
   const rows = computed(() => props.duel.rounds.map((outcome, n) => {
     const target = outcome && fighters.value.find(player => player.id === outcome.target)
-    return { n, outcome, scores: fighters.value.map(player => ({ player, score: outcome?.scores[player.id] ?? 0 })), target }
+    return { n, outcome, scores: fighters.value.map(player => ({ player, score: outcome?.scores[player.id] ?? 0, detail: rowDetail(n, player.id) })), target }
   }))
 
   function room() {
@@ -71,7 +77,7 @@
       <li v-for="row in rows" :key="row.n" :class="{ active: row.n === focused }">
         <button type="button" :title="`Show round ${row.n + 1} on the map`" @click="emit('view', row.n)">
           <span class="number">{{ row.n + 1 }}</span>
-          <span class="scores"><span v-for="score in row.scores" :key="score.player.id" :style="{ color: score.player.colour }">{{ score.score.toLocaleString() }}</span></span>
+          <span class="scores"><span v-for="score in row.scores" :key="score.player.id" class="score"><strong :style="{ color: score.player.colour }">{{ score.score.toLocaleString() }}</strong><small>{{ score.detail }}</small></span></span>
           <span v-if="row.outcome?.change" class="change" :class="{ healed: row.outcome.change > 0 }" :style="{ '--party': row.target?.colour }"><i class="swatch"></i>{{ row.outcome.change > 0 ? "+" : "" }}{{ row.outcome.change.toLocaleString() }}</span>
           <span v-else class="change none">No damage</span>
         </button>
@@ -204,8 +210,22 @@
 
   .scores {
     display: flex;
-    gap: 12px;
+    gap: 16px;
     font-variant-numeric: tabular-nums;
+  }
+
+  .score {
+    display: grid;
+    gap: 1px;
+  }
+
+  .score strong {
+    font-weight: 400;
+  }
+
+  .score small {
+    font-size: 11px;
+    color: var(--muted);
   }
 
   .change {
