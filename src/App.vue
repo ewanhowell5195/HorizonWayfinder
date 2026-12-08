@@ -2638,15 +2638,21 @@ watch(partyBoard, board => {
   }
 })
 
+function watchable() {
+  return party.state?.players.find(player => player.id !== party.state.you && !player.left && !player.guessed)?.id || null
+}
+
 watch(spectating, on => {
-  if (!on && watching.value) {
+  if (on) {
+    watchPlayer(watchable())
+  } else if (watching.value) {
     watchPlayer(null)
   }
 })
 
 watch(() => party.state?.players.find(player => player.id === watching.value), player => {
   if (watching.value && (!player || player.guessed || player.left)) {
-    watchPlayer(null)
+    watchPlayer(spectating.value ? watchable() : null)
   }
 })
 
