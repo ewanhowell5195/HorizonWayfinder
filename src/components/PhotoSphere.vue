@@ -32,7 +32,7 @@ function releaseAll() {
 }
 
 onMounted(() => {
-  sphere = createSphere(canvas.value, { onHeading: heading => emit("heading", heading), onFrame: framed => emit("frame", framed) })
+  sphere = createSphere(canvas.value, { onHeading: (heading, view) => emit("heading", heading, view), onFrame: framed => emit("frame", framed) })
   sphere.setActive(props.active)
   canvas.value.addEventListener("pointerdown", press)
   addEventListener("pointerup", release)
@@ -58,7 +58,8 @@ defineExpose({
   setControls: controls => sphere.setControls(controls),
   setBars: bars => sphere.setBars(bars),
   setOutline: value => sphere.setOutline(value),
-  refocus: () => sphere.refocus()
+  refocus: () => sphere.refocus(),
+  follow: target => sphere.follow(target)
 })
 </script>
 
@@ -100,5 +101,9 @@ defineExpose({
 
 .sphere.locked.slack.dragging {
   cursor: grabbing;
+}
+
+.sphere.following, .sphere.locked.slack.following {
+  cursor: default;
 }
 </style>

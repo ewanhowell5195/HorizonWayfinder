@@ -142,9 +142,52 @@ export class Party extends DurableObject {
     if (!player) {
       return
     }
+    if (message.type === "view") {
+      this.relayView(socket, player, message)
+      return
+    }
     this.handle(player, message)
     this.update()
     await this.save()
+    if (message.type === "guess") {
+      this.sendViews(player)
+    }
+  }
+
+  relayView(socket, player, message) {
+    const game = this.room.game
+    const view = message.view
+    if (!game || (this.room.phase !== "intro" && this.room.phase !== "round") || message.round !== game.index || !view || ![view.yaw, view.pitch, view.fov].every(finite)) {
+      return
+    }
+    const clean = { round: game.index, yaw: view.yaw, pitch: view.pitch, fov: view.fov }
+    socket.serializeAttachment(Object.assign(socket.deserializeAttachment(), { view: clean }))
+    const results = game.results[game.index]
+    if (player.id in results) {
+      return
+    }
+    const text = JSON.stringify({ type: "view", id: player.id, view: clean })
+    for (const other of this.ctx.getWebSockets()) {
+      const id = other.deserializeAttachment()?.id
+      if (other.readyState === OPEN && id !== player.id && id in results) {
+        other.send(text)
+      }
+    }
+  }
+
+  sendViews(player) {
+    const game = this.room.game
+    if (!game || !(player.id in game.results[game.index])) {
+      return
+    }
+    const sockets = this.ctx.getWebSockets()
+    const mine = sockets.filter(socket => socket.readyState === OPEN && socket.deserializeAttachment()?.id === player.id)
+    for (const socket of sockets) {
+      const { id, view } = socket.deserializeAttachment() || {}
+      if (id !== player.id && view?.round === game.index) {
+        mine.forEach(own => own.send(JSON.stringify({ type: "view", id, view })))
+      }
+    }
   }
 
   handle(player, message) {

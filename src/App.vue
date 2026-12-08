@@ -25,7 +25,8 @@ import ResultsGate from "./components/ResultsGate.vue"
 import PartyScreen from "./components/PartyScreen.vue"
 import PlayScreen from "./components/PlayScreen.vue"
 import PartyBoard from "./components/PartyBoard.vue"
-import { PARTY_COLOURS, createParty, joinParty, leaveParty, localTime, onParty, party, partyName, savedSeat, sendParty, setPartyAway, setPartyName } from "./lib/party.js"
+import SpectateBar from "./components/SpectateBar.vue"
+import { PARTY_COLOURS, createParty, joinParty, leaveParty, localTime, onParty, onPartyView, party, partyName, partyView, savedSeat, sendParty, setPartyAway, setPartyName } from "./lib/party.js"
 import { cleanCode } from "./lib/partyRules.js"
 import { MAX_POINTS, ROUNDS, distanceLabel, formatDistance, points, readStore, shuffle, wait, writeStore } from "./lib/game.js"
 import { cauldronFor, loadCard } from "./lib/cauldrons.js"
@@ -52,6 +53,11 @@ const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", setup
 const PARTY_TIME = "partyTime"
 // the PartyBoard width plus its margin
 const PARTY_BOARD_ROOM = 360
+const VIEW_SEND_MS = 100
+// .party-slot's bottom on narrow screens
+const PARTY_NARROW_BOTTOM = 84
+// PartyBoard's .status height and offset, plus a margin
+const PARTY_NARROW_GAP = 56
 const FOUND = "found"
 const MAP_TAB = "atlasTab"
 const DAILY_RESULTS = "dailyResults"
@@ -128,6 +134,7 @@ const partyTime = ref(TIME_LIMITS.includes(Number(readStore(PARTY_TIME))) && Num
 const partyLocked = ref(false)
 const partyGame = ref(null)
 const partySeed = ref(null)
+const watching = ref(null)
 const breakdown = ref([])
 const atlas = ref(false)
 const found = ref(new Set(readJson(FOUND) || []))
@@ -162,6 +169,7 @@ const seedError = ref("")
 const challenge = ref(readChallenge(location.search))
 const viewing = ref(null)
 const focusedRound = ref(null)
+const focusedPlayer = ref(null)
 const focusPeek = ref(0)
 const resultsCollapsed = ref(false)
 const viewStats = ref(null)
@@ -195,6 +203,7 @@ const backdrop = ref(null)
 const minimap = ref(null)
 const bigmap = ref(null)
 const resultCard = ref(null)
+const partyBoard = ref(null)
 const finalResults = ref(null)
 
 const isMenu = computed(() => phase.value === "menu")
@@ -264,6 +273,7 @@ const partyHere = computed(() => {
   }
   return !isMenu.value && partyGame.value === party.code && (!party.state.game || partySeed.value === party.state.game.seed)
 })
+const spectating = computed(() => Boolean(partyGame.value && isRound.value && partyLocked.value && party.state?.phase === "round"))
 const partyLastRound = computed(() => Boolean(party.state?.game && party.state.game.index + 1 >= party.state.game.count))
 
 let game = null
@@ -951,7 +961,37 @@ function partyOthers(index) {
 }
 
 function partyRoom() {
-  return partyGame.value && !narrow.value ? { right: PARTY_BOARD_ROOM } : {}
+  if (!partyGame.value) {
+    return {}
+  }
+  if (narrow.value) {
+    const board = partyBoard.value?.$el
+    return game?.state === "result" && board ? { inset: PARTY_NARROW_BOTTOM + board.offsetHeight + PARTY_NARROW_GAP } : {}
+  }
+  return game?.state === "summary" ? { right: PARTY_BOARD_ROOM } : { left: PARTY_BOARD_ROOM }
+}
+
+function partyColour(id) {
+  const player = (game?.partyPlayers || []).find(entry => entry.id === id)
+  return player ? PARTY_COLOURS[player.colour] : null
+}
+
+function focusPoints(n) {
+  const entry = focusedPlayer.value ? game.partyRounds[n]?.[focusedPlayer.value] : game.results[n]
+  return [entry?.guess, game.results[n].answer].filter(Boolean)
+}
+
+function focusPlayer(id) {
+  if (!game?.party || (game.state !== "result" && game.state !== "summary")) {
+    return
+  }
+  focusedPlayer.value = id === game.partyYou || id === focusedPlayer.value ? null : id
+  if (game.state === "summary") {
+    fitSummary()
+    return
+  }
+  finishReveal(true)
+  bigmap.value.fit(focusPoints(game.index), Object.assign(resultCard.value?.insets() || {}, partyRoom()))
 }
 
 function partyStart(current) {
@@ -1226,8 +1266,35 @@ function storedScore(key) {
   return value === null || value === "" ? null : Number(value)
 }
 
-function setHeading(value) {
+function setHeading(value, view) {
   heading.value = value
+  if (view && game?.party && game.state === "round" && !partyLocked.value) {
+    shareView(view)
+  }
+}
+
+let viewSent = 0
+let viewTimer = 0
+let viewOut = null
+
+function shareView(view) {
+  viewOut = { round: game.index, view: { yaw: view.yaw, pitch: view.pitch, fov: view.fov } }
+  if (viewTimer) {
+    return
+  }
+  viewTimer = setTimeout(() => {
+    viewTimer = 0
+    viewSent = performance.now()
+    if (game?.party && game.state === "round" && !partyLocked.value && viewOut.round === game.index) {
+      sendParty(Object.assign({ type: "view" }, viewOut))
+    }
+  }, Math.max(VIEW_SEND_MS - (performance.now() - viewSent), 0))
+}
+
+function watchPlayer(id) {
+  const view = id && partyView(id)
+  watching.value = id
+  sphere.value?.follow(id ? (view?.round === game?.index ? view : true) : null)
 }
 
 function clearMarkers() {
@@ -1955,10 +2022,15 @@ async function showResult(entry, animate = false) {
   others.forEach(({ player, entry: other }) => resultMarkers.push(bigmap.value.addMarker(partyPin(PARTY_COLOURS[player.colour], player.name), other.guess.x, other.guess.y)))
   const lines = bigmap.value.setLines((entry.guess ? [[entry.guess, entry.answer]] : []).concat(others.map(({ entry: other }) => [other.guess, other.answer])))
   others.forEach(({ player }, n) => lines[n + (entry.guess ? 1 : 0)].style.stroke = PARTY_COLOURS[player.colour])
+  const mine = partyColour(game.partyYou)
+  if (entry.guess && mine) {
+    lines[0].style.stroke = mine
+  }
+  focusedPlayer.value = null
   result.value = { key: game.index, card: cauldronFor(game.index + 1), score: entry.score, shown: animate ? 0 : entry.score, distance: distanceLabel(entry), miss: Boolean(entry.miss), lastRound: game.index + 1 >= game.rounds.length, docked: !animate, animate }
   phase.value = "result"
   await nextTick()
-  const points = [entry.guess, entry.answer].filter(Boolean).concat(others.map(({ entry: other }) => other.guess))
+  const points = [entry.guess, entry.answer].filter(Boolean)
   const room = Object.assign(resultCard.value?.insets() || {}, partyRoom())
   const start = { x: points[0].x, y: points[0].y, zoom: 14 }
   if (!animate) {
@@ -2085,7 +2157,8 @@ function drawSummary(fade = false) {
     })
     return (entry.guess ? [guess, answer] : [answer]).concat(others)
   })
-  const lined = game.results.flatMap((entry, n) => (entry.guess ? [{ ends: [entry.guess, entry.answer], n, colour: null }] : []).concat(partyOthers(n).filter(other => other.entry?.guess).map(({ player, entry: other }) => ({ ends: [other.guess, other.answer], n, colour: PARTY_COLOURS[player.colour] }))))
+  const mine = partyColour(game.partyYou)
+  const lined = game.results.flatMap((entry, n) => (entry.guess ? [{ ends: [entry.guess, entry.answer], n, colour: mine }] : []).concat(partyOthers(n).filter(other => other.entry?.guess).map(({ player, entry: other }) => ({ ends: [other.guess, other.answer], n, colour: PARTY_COLOURS[player.colour] }))))
   const lines = bigmap.value.setLines(lined.map(({ ends }) => ends), lined.map(({ n }) => fade && n < last ? "fade-in" : null))
   lined.forEach(({ n, colour }, line) => {
     if (colour) {
@@ -2105,9 +2178,8 @@ function fitSummary() {
   if (room.peek) {
     focusPeek.value = room.peek
   }
-  const entries = focusedRound.value === null ? game.results : [game.results[focusedRound.value]]
-  const others = (focusedRound.value === null ? game.results.map((entry, n) => n) : [focusedRound.value]).flatMap(n => partyOthers(n).map(other => other.entry?.guess))
-  bigmap.value.fit(entries.flatMap(entry => [entry.guess, entry.answer]).concat(others).filter(Boolean), room.peek && focusedRound.value !== null ? { inset: room.inset + FOCUS_BAR_HEIGHT } : room)
+  const rounds = focusedRound.value === null ? game.results.map((entry, n) => n) : [focusedRound.value]
+  bigmap.value.fit(rounds.flatMap(focusPoints), room.peek && focusedRound.value !== null ? { inset: room.inset + FOCUS_BAR_HEIGHT } : room)
 }
 
 function focusRound(index) {
@@ -2151,6 +2223,7 @@ async function showSummary(record = true, animate = true) {
   game.state = "summary"
   saveGame()
   focusedRound.value = null
+  focusedPlayer.value = null
   resultsCollapsed.value = false
   drawSummary(animate)
   if (record && !game.party && modeOf(game.rules) !== "custom") {
@@ -2507,6 +2580,29 @@ onMounted(async () => {
 watch(swapView, swapped => minimap.value?.setBottomInset(swapped ? 0 : MINIMAP_TUCK))
 
 const stopParty = onParty(applyParty)
+const stopPartyView = onPartyView((id, view) => {
+  if (id === watching.value && view.round === game?.index) {
+    sphere.value?.follow(view)
+  }
+})
+
+watch(partyBoard, board => {
+  if (board && narrow.value && game?.state === "result" && !scoreReveal) {
+    bigmap.value.fit(focusPoints(game.index), Object.assign(resultCard.value?.insets() || {}, partyRoom()))
+  }
+})
+
+watch(spectating, on => {
+  if (!on && watching.value) {
+    watchPlayer(null)
+  }
+})
+
+watch(() => party.state?.players.find(player => player.id === watching.value), player => {
+  if (watching.value && (!player || player.guessed || player.left)) {
+    watchPlayer(null)
+  }
+})
 
 watch(() => party.code, code => {
   if (code && partyPage.value) {
@@ -2626,6 +2722,8 @@ watch(previewGame, (value, old) => {
 
 onBeforeUnmount(() => {
   stopParty()
+  stopPartyView()
+  clearTimeout(viewTimer)
   clearInterval(clockTimer)
   window.removeEventListener("keydown", onKey)
   window.removeEventListener("pointerdown", skipPress, { capture: true })
@@ -2649,6 +2747,7 @@ onBeforeUnmount(() => {
       <MapView ref="minimap" pickable pois scale modes :faded="swapFading" @pick="placeGuess" />
     </Teleport>
   </GuessPanel>
+  <SpectateBar v-if="partyGame && party.state" :players="party.state.players" :you="party.state.you" :watching="watching" :shown="spectating && !clearView" @watch="watchPlayer" />
   <button class="icon-button bars-toggle" :class="{ shown: isRound && framed && !swapView, 'out-of-view': clearView }" type="button" :title="barsTitle" :aria-label="barsTitle" @click="toggleBars">
     <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">
       <path v-if="bars" d="M1.5 5.5v-3h3M11.5 2.5h3v3M14.5 10.5v3h-3M4.5 13.5h-3v-3" />
@@ -2663,14 +2762,16 @@ onBeforeUnmount(() => {
     <LoadingEmblem :key="loadingKey" />
   </div>
   <Transition name="card">
-    <ScoreReveal v-if="phase === `result` && result" ref="resultCard" :class="{ held: mapWaiting }" :key="result.key" :card="result.card" :score="result.shown" :distance="result.distance" :miss="result.miss" :last-round="result.lastRound" :docked="result.docked" :animate="result.animate" :snapped="Boolean(result.snapped)" :viewing="Boolean(viewing)" :refocus="Boolean(viewing?.outline && !viewing.loading)" :party="Boolean(partyGame)" @next="next" @view="viewResult" @back="leaveView" @refocus="sphere.refocus()" />
+    <ScoreReveal v-if="phase === `result` && result" ref="resultCard" :class="{ held: mapWaiting }" :key="result.key" :card="result.card" :score="result.shown" :distance="result.distance" :miss="result.miss" :last-round="result.lastRound" :docked="result.docked" :animate="result.animate" :snapped="Boolean(result.snapped)" :viewing="Boolean(viewing)" :refocus="Boolean(viewing?.outline && !viewing.loading)" :party="partyGame ? party.state : null" @next="next" @view="viewResult" @back="leaveView" @refocus="sphere.refocus()" @ready="on => sendParty({ type: 'ready', on })" @start="sendParty({ type: 'start' })" @cancel="sendParty({ type: 'cancel' })" />
   </Transition>
   <Transition name="card">
-    <PartyBoard v-if="partyGame && party.state && ((phase === `result` && result) || (phase === `summary` && summary)) && !viewing" class="party-slot" :class="{ held: mapWaiting }" :state="party.state" :round="phase === `result` ? result.key : null" :controls="phase === `summary` ? `lobby` : partyLastRound || party.state.phase !== `result` ? `none` : `ready`" @ready="on => sendParty({ type: 'ready', on })" @start="sendParty({ type: 'start' })" @cancel="sendParty({ type: 'cancel' })" @lobby="backToParty" />
+    <PartyBoard v-if="partyGame && party.state && ((phase === `result` && result) || (phase === `summary` && summary)) && !viewing" ref="partyBoard" class="party-slot" :class="{ held: mapWaiting, summary: phase === `summary`, result: phase === `result` }" :state="party.state" :round="phase === `result` ? result.key : null" :ticks="phase === `result` && !partyLastRound && party.state.phase === `result`" :focused="focusedPlayer" @focus="focusPlayer" />
   </Transition>
   <ResultsGate v-if="resultsGate" @show="showSharedResults" @play="playSharedFirst" />
   <Transition name="card">
-    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :time="summary.time" :max="summary.max" :mode="gameMode" :share="summary.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summary.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults" />
+    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :time="summary.time" :max="summary.max" :mode="gameMode" :share="summary.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summary.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults">
+      <button type="button" :disabled="Boolean(party.state) && !isPartyHost && party.state.phase !== 'lobby'" @click="backToParty">{{ party.state && !isPartyHost && party.state.phase !== "lobby" ? "Waiting for the host" : "Back to party" }}</button>
+    </FinalResults>
   </Transition>
   <Transition name="card">
     <div v-if="infoBar" class="panel viewing" :class="{ mapped: infoBar.focus && !viewing && !atlas, covered: infoBar.focus && !viewing && !atlas && narrow && !resultsCollapsed }" :style="{ '--focus-peek': `${focusPeek}px` }">
@@ -2875,17 +2976,27 @@ onBeforeUnmount(() => {
 .party-slot {
   position: fixed;
   top: 50%;
-  right: 20px;
+  left: 20px;
   z-index: 7;
   translate: 0 -50%;
 }
 
+.party-slot.summary {
+  left: auto;
+  right: 20px;
+}
+
 @media (max-width: 899px) {
-  .party-slot {
+  .party-slot, .party-slot.summary {
     top: auto;
-    right: 50%;
+    left: 50%;
+    right: auto;
     bottom: 84px;
-    translate: 50% 0;
+    translate: -50% 0;
+  }
+
+  .party-slot.result {
+    width: min(560px, 92vw);
   }
 }
 

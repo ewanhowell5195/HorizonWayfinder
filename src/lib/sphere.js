@@ -23,6 +23,8 @@ const SNAP_FOV = 0.1
 const SNAP_SECONDS = 0.35
 const SETTLE_IDLE_MS = 250
 const REFOCUS_SECONDS = 0.25
+const FOLLOW_RATE = 8
+const UNFOLLOW_SECONDS = 0.4
 
 const vertexSource = `#version 300 es
   in vec2 position;
@@ -111,6 +113,8 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
   let settling = 0
   let snap = null
   let drift = 0
+  let follow = null
+  let own = null
   let lastMove = 0
   let lastFrame = performance.now()
   let generation = 0
@@ -315,7 +319,16 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     requestAnimationFrame(draw)
     const dt = Math.min((now - lastFrame) / 1000, 0.1)
     lastFrame = now
-    if (!pointers.size && (spin.yaw || spin.pitch)) {
+    if (follow) {
+      const ease = 1 - Math.exp(-dt * FOLLOW_RATE)
+      const turn = Math.atan2(Math.sin(follow.yaw - view.yaw), Math.cos(follow.yaw - view.yaw))
+      if (Math.abs(turn) + Math.abs(follow.pitch - view.pitch) + Math.abs(follow.fov - view.fov) > 1e-4) {
+        view.yaw += turn * ease
+        view.pitch += (follow.pitch - view.pitch) * ease
+        view.fov += (follow.fov - view.fov) * ease
+        needsDraw = true
+      }
+    } else if (!pointers.size && (spin.yaw || spin.pitch)) {
       look(spin.yaw * dt, spin.pitch * dt)
       const decay = Math.exp(-dt * SPIN_DECAY)
       spin = Math.hypot(spin.yaw, spin.pitch) * decay < SPIN_STOP ? { yaw: 0, pitch: 0 } : { yaw: spin.yaw * decay, pitch: spin.pitch * decay }
@@ -325,7 +338,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
         look(speed * dt, 0)
       }
     }
-    if (snap) {
+    if (snap && !follow) {
       const progress = Math.min((now - snap.start) / 1000 / snap.seconds, 1)
       const eased = 1 - (1 - progress) ** 3
       view.yaw = snap.from.yaw + (snap.to.yaw - snap.from.yaw) * eased
@@ -335,7 +348,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
       if (progress === 1) {
         snap = null
       }
-    } else if (settling && now >= settling && !pointers.size && !spin.yaw && !spin.pitch) {
+    } else if (settling && !follow && now >= settling && !pointers.size && !spin.yaw && !spin.pitch) {
       settling = 0
       snapToOutline(now)
     }
@@ -350,7 +363,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     if (movable !== canvas.classList.contains("slack")) {
       canvas.classList.toggle("slack", movable)
     }
-    if (!controls.pan) {
+    if (!controls.pan && !follow) {
       keepInFrame(frame.slack)
     }
     if (contextLost || !needsDraw || !texture || !canvas.width) {
@@ -438,6 +451,9 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
   }
 
   canvas.addEventListener("pointerdown", event => {
+    if (follow) {
+      return
+    }
     const panning = canPan()
     if (!panning && !controls.zoom) {
       return
@@ -513,6 +529,9 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
       return
     }
     event.preventDefault()
+    if (follow) {
+      return
+    }
     snap = null
     if (controls.zoom) {
       zoom(Math.exp(event.deltaY * 0.001))
@@ -521,7 +540,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
   }, { passive: false })
 
   window.addEventListener("keydown", event => {
-    if (!active || event.target.closest?.("input, textarea")) {
+    if (!active || follow || event.target.closest?.("input, textarea")) {
       return
     }
     snap = null
@@ -562,6 +581,8 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
       view.pitch = pitch
       view.fov = BASE_FOV
       base = { yaw, pitch }
+      follow = null
+      own = null
       spin = { yaw: 0, pitch: 0 }
       snap = null
       settling = 0
@@ -576,6 +597,33 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     },
     discard(unused) {
       gl.deleteTexture(unused)
+    },
+    follow(target) {
+      if (target) {
+        if (!follow) {
+          own = { yaw: view.yaw, pitch: view.pitch, fov: view.fov }
+          pointers.clear()
+          canvas.classList.remove("dragging")
+        }
+        follow = target === true ? follow || { yaw: view.yaw, pitch: view.pitch, fov: view.fov } : { yaw: target.yaw, pitch: target.pitch, fov: Math.max(MIN_FOV, Math.min(MAX_FOV, target.fov)) }
+        spin = { yaw: 0, pitch: 0 }
+        snap = null
+        settling = 0
+        canvas.classList.add("following")
+        needsDraw = true
+        return
+      }
+      if (!follow) {
+        return
+      }
+      follow = null
+      canvas.classList.remove("following")
+      if (own) {
+        const turn = Math.atan2(Math.sin(own.yaw - view.yaw), Math.cos(own.yaw - view.yaw))
+        snap = { start: performance.now(), seconds: UNFOLLOW_SECONDS, from: { yaw: view.yaw, pitch: view.pitch, fov: view.fov }, to: { yaw: view.yaw + turn, pitch: own.pitch, fov: own.fov } }
+        own = null
+      }
+      needsDraw = true
     },
     setActive(value) {
       active = value

@@ -220,6 +220,9 @@ defineExpose({ room, skip })
             <button class="secondary" type="button" @click="emit('menu')">Menu</button>
             <button type="button" @click="emit('again')">{{ daily || shared ? "New game" : "Play again" }}</button>
           </div>
+          <div v-else class="actions button-row bright">
+            <slot />
+          </div>
         </div>
       </div>
     </div>

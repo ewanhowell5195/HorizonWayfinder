@@ -1,4 +1,4 @@
-import { reactive } from "vue"
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue"
 import { cleanName, randomCode } from "./partyRules.js"
 import { readStore, writeStore } from "./game.js"
 
@@ -19,6 +19,8 @@ let retries = 0
 let retryTimer = 0
 let creating = false
 const listeners = new Set()
+const viewListeners = new Set()
+const views = new Map()
 
 function readJson(read) {
   try {
@@ -91,6 +93,11 @@ function connect(create) {
       return
     }
     const message = JSON.parse(event.data)
+    if (message.type === "view") {
+      views.set(message.id, message.view)
+      viewListeners.forEach(listener => listener(message.id, message.view))
+      return
+    }
     if (message.type === "error") {
       if (message.reason === "taken" && creating) {
         startSeat(randomCode())
@@ -114,6 +121,9 @@ function connect(create) {
     party.error = null
     party.offset = synced ? Math.max(party.offset, message.now - Date.now()) : message.now - Date.now()
     synced = true
+    if (message.phase === "intro") {
+      views.clear()
+    }
     party.state = message
     listeners.forEach(listener => listener(message))
   })
@@ -200,10 +210,51 @@ export function onParty(listener) {
   return () => listeners.delete(listener)
 }
 
+export function onPartyView(listener) {
+  viewListeners.add(listener)
+  return () => viewListeners.delete(listener)
+}
+
+export function partyView(id) {
+  return views.get(id) || null
+}
+
 export function serverNow() {
   return Date.now() + party.offset
 }
 
 export function localTime(serverTime) {
   return serverTime - party.offset
+}
+
+export function usePartyCountdown(state) {
+  const now = ref(Date.now())
+  let ticker = 0
+  watch(() => Boolean(state()?.countdown), running => {
+    clearInterval(ticker)
+    if (running) {
+      now.value = Date.now()
+      ticker = setInterval(() => now.value = Date.now(), 250)
+    }
+  }, { immediate: true })
+  onBeforeUnmount(() => clearInterval(ticker))
+  return computed(() => {
+    const countdown = state()?.countdown
+    return countdown ? Math.min(Math.max(Math.ceil((countdown.endsAt - now.value - party.offset) / 1000), 0), countdown.ms / 1000) : null
+  })
+}
+
+export function usePartyStatus(state, active) {
+  const countdown = usePartyCountdown(state)
+  return computed(() => {
+    const current = state()
+    if (!current || !active()) {
+      return ""
+    }
+    if (countdown.value !== null) {
+      return `Next round in ${countdown.value}`
+    }
+    const waitingOn = current.players.filter(player => player.id !== current.host && !player.left && !player.ready).length
+    return current.host === current.you ? (waitingOn ? `${waitingOn} not ready yet` : "Everyone is ready") : "Waiting for the host"
+  })
 }

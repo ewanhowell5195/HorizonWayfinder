@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { loadCard } from "../lib/cauldrons.js"
+import { usePartyStatus } from "../lib/party.js"
 import SwapText from "./SwapText.vue"
 
 // the card art is 770 x 380; its visible rows run 6 to 297, the score band 110 to 223
@@ -14,13 +15,18 @@ const FIT_MARGIN = 40
 // 61 frames at CARD_FRAME_MS in tools/game/build_cauldrons.py
 const CARD_MS = 61 * 33
 const HOLD_EARLY_MS = 60
+const STATUS_ROOM = 32
 
-const props = defineProps({ card: String, score: Number, distance: String, miss: Boolean, lastRound: Boolean, docked: Boolean, animate: Boolean, snapped: Boolean, viewing: Boolean, refocus: Boolean, party: Boolean })
-const emit = defineEmits(["next", "view", "back", "refocus"])
+const props = defineProps({ card: String, score: Number, distance: String, miss: Boolean, lastRound: Boolean, docked: Boolean, animate: Boolean, snapped: Boolean, viewing: Boolean, refocus: Boolean, party: Object })
+const emit = defineEmits(["next", "view", "back", "refocus", "ready", "start", "cancel"])
 const src = ref(null)
 const root = ref(null)
 const label = computed(() => props.miss ? props.distance : `${props.distance} away`)
 const still = computed(() => `/cauldrons/card-${props.card}-end.avif`)
+const ready = computed(() => Boolean(props.party && !props.lastRound && props.party.phase === "result"))
+const isHost = computed(() => props.party?.host === props.party?.you)
+const you = computed(() => props.party?.players.find(player => player.id === props.party.you) || null)
+const status = usePartyStatus(() => props.party, () => ready.value)
 let objectUrl = null
 let holdTimer = 0
 
@@ -30,7 +36,7 @@ function cardHeight() {
 
 function insets() {
   const scale = Number(getComputedStyle(root.value).getPropertyValue("--dock-scale"))
-  return { inset: DOCK_BOTTOM + FIT_MARGIN, top: CARD_TOP + cardHeight() * scale * (VISIBLE_BOTTOM - VISIBLE_TOP) / CARD_HEIGHT + FIT_MARGIN }
+  return { inset: DOCK_BOTTOM + FIT_MARGIN + (props.party && !props.lastRound ? STATUS_ROOM : 0), top: CARD_TOP + cardHeight() * scale * (VISIBLE_BOTTOM - VISIBLE_TOP) / CARD_HEIGHT + FIT_MARGIN }
 }
 
 function played() {
@@ -80,10 +86,20 @@ defineExpose({ insets })
         <span>{{ label }}</span>
       </div>
     </div>
-    <div class="actions button-row bright halo">
-      <button v-if="viewing && refocus" class="secondary" type="button" @click="emit('refocus')">Refocus view</button>
-      <button class="secondary" type="button" @click="emit(viewing ? 'back' : 'view')"><SwapText :text="viewing ? 'View map' : 'View photosphere'" /></button>
-      <button v-if="!party || lastRound" type="button" @click="emit('next')"><SwapText :text="lastRound ? 'See results' : 'Next round'" /></button>
+    <div class="actions">
+      <p v-if="status" class="status">{{ status }}</p>
+      <div class="button-row bright halo">
+        <button v-if="viewing && refocus" class="secondary" type="button" @click="emit('refocus')">Refocus view</button>
+        <button class="secondary" type="button" @click="emit(viewing ? 'back' : 'view')"><SwapText :text="viewing ? 'View map' : 'View photosphere'" /></button>
+        <template v-if="party && !lastRound">
+          <template v-if="ready && isHost">
+            <button v-if="!party.countdown" type="button" @click="emit('start')">Next round</button>
+            <button v-else class="secondary" type="button" @click="emit('cancel')">Cancel</button>
+          </template>
+          <button v-else-if="ready" :class="{ secondary: you?.ready }" type="button" :disabled="Boolean(party.countdown && you?.ready)" @click="emit('ready', !you?.ready)"><template v-if="you?.ready">Ready<svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12.5 5 5L20 6.5" /></svg></template><template v-else>I'm ready</template></button>
+        </template>
+        <button v-else type="button" @click="emit('next')"><SwapText :text="lastRound ? 'See results' : 'Next round'" /></button>
+      </div>
     </div>
   </div>
 </template>
@@ -207,13 +223,45 @@ defineExpose({ insets })
   transition: opacity 0.4s ease 0.45s, transform 0.4s ease 0.45s;
 }
 
+.actions .button-row {
+  position: relative;
+}
+
 .actions span {
   display: inline-block;
+}
+
+.status {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-align: center;
+  text-transform: uppercase;
+  color: rgba(232, 234, 237, 0.85);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
+}
+
+.tick {
+  width: 16px;
+  height: 16px;
+  margin: 0 0 0 8px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 @media (max-width: 760px) {
   .reveal {
     --dock-scale: 0.85;
+  }
+}
+
+@media (max-width: 899px) {
+  .status {
+    display: none;
   }
 }
 

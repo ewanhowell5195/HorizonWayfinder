@@ -61,7 +61,7 @@ export const DEFAULT_MODE = "normal"
 
 export const DEFAULT_TIME = 180
 
-export const DEFAULT_PARTY_TIME = 60
+export const DEFAULT_PARTY_TIME = 90
 
 export function timeLabel(seconds) {
   if (!seconds) {
