@@ -508,7 +508,7 @@ export class Party extends DurableObject {
       you: id,
       host: room.host,
       phase: room.phase,
-      players: room.players.map(player => ({ id: player.id, name: player.name, colour: player.colour, ready: player.ready, connected: !player.droppedAt, left: this.isLeft(player, now), loaded: room.phase === "intro" && player.loaded, guessed: room.phase === "round" && player.id in current })),
+      players: room.players.map(player => ({ id: player.id, name: player.name, colour: player.colour, ready: player.ready, connected: !player.droppedAt, away: player.away, left: this.isLeft(player, now), loaded: room.phase === "intro" && player.loaded, guessed: room.phase === "round" && player.id in current })),
       settings: room.settings,
       countdown: room.countdown,
       game: game && { seed: game.seed, time: game.time, count: game.count, index: game.index, startedAt: game.startedAt, cutoff: game.cutoff ?? null, results: shown, duel: game.duel ? Object.assign({}, game.duel, { rounds: game.duel.rounds.slice(0, shown.length) }) : null }

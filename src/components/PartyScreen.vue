@@ -80,6 +80,9 @@ async function copyLink() {
 }
 
 function status(player) {
+  if (player.away && player.connected) {
+    return "Away"
+  }
   if (player.left) {
     return "Left"
   }

@@ -282,7 +282,7 @@ const partyHere = computed(() => {
   if (partyPage.value || (partySetup.value && isMenu.value && (choosing.value || setup.value))) {
     return true
   }
-  return !isMenu.value && partyGame.value === party.code && (!party.state.game || partySeed.value === party.state.game.seed)
+  return !isMenu.value && partyGame.value === party.code && partySeed.value === party.state.game?.seed
 })
 const spectating = computed(() => Boolean(partyGame.value && isRound.value && partyLocked.value && party.state?.phase === "round"))
 const duelPlayers = computed(() => {
