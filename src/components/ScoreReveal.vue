@@ -17,8 +17,8 @@ const CARD_MS = 61 * 33
 const HOLD_EARLY_MS = 60
 const STATUS_ROOM = 32
 
-const props = defineProps({ card: String, score: Number, distance: String, miss: Boolean, lastRound: Boolean, docked: Boolean, animate: Boolean, snapped: Boolean, viewing: Boolean, refocus: Boolean, party: Object })
-const emit = defineEmits(["next", "view", "back", "refocus", "ready", "start", "cancel"])
+const props = defineProps({ card: String, score: Number, distance: String, miss: Boolean, lastRound: Boolean, docked: Boolean, animate: Boolean, snapped: Boolean, viewing: Boolean, party: Object })
+const emit = defineEmits(["next", "view", "back", "ready", "start", "cancel"])
 const src = ref(null)
 const root = ref(null)
 const label = computed(() => props.miss ? props.distance : `${props.distance} away`)
@@ -89,7 +89,6 @@ defineExpose({ insets })
     <div class="actions">
       <p v-if="status" class="status">{{ status }}</p>
       <div class="button-row bright halo">
-        <button v-if="viewing && refocus" class="secondary" type="button" @click="emit('refocus')">Refocus view</button>
         <button class="secondary" type="button" @click="emit(viewing ? 'back' : 'view')"><SwapText :text="viewing ? 'View map' : 'View photosphere'" /></button>
         <template v-if="party && !lastRound">
           <template v-if="ready && isHost">
