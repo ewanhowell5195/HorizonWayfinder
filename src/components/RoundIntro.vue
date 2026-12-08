@@ -4,7 +4,7 @@ import { MODE_NAMES, timeLabel } from "../lib/rules.js"
 
 const RING = 2 * Math.PI * 28
 
-const props = defineProps({ visible: Boolean, number: Number, count: Number, progress: Number, label: String, tip: String, mode: String, time: Number, countdown: Number, steps: Number, waiting: Boolean, held: Boolean })
+const props = defineProps({ visible: Boolean, number: Number, count: Number, progress: Number, label: String, tip: String, mode: String, time: Number, countdown: Number, steps: Number, waiting: Boolean, held: Boolean, tipLabel: { type: String, default: "Tip" } })
 const emit = defineEmits(["begin"])
 
 const bar = computed(() => ({ transform: `scaleX(${props.progress})` }))
@@ -15,7 +15,7 @@ const digit = computed(() => props.waiting || props.countdown <= 0 ? "" : props.
 <template>
   <section class="round-intro" :class="{ visible }">
     <p class="eyebrow rise">Round<span v-if="mode !== 'normal'" class="mode">{{ MODE_NAMES[mode] }}</span><span v-if="time" class="mode">{{ timeLabel(time) }}</span></p>
-    <div class="number rise" style="--i: 1"><span>{{ number }}</span><small>/ {{ count }}</small></div>
+    <div class="number rise" style="--i: 1"><span>{{ number }}</span><small v-if="count">/ {{ count }}</small></div>
     <div class="start rise" style="--i: 2">
       <Transition name="swap" mode="out-in">
         <button v-if="held" class="action begin" type="button" @click="emit('begin')">Start round</button>
@@ -34,7 +34,7 @@ const digit = computed(() => props.waiting || props.countdown <= 0 ? "" : props.
         <div class="bar"><i :style="bar"></i></div>
       </div>
     </div>
-    <p class="tip rise" style="--i: 3"><b>Tip</b><span>{{ tip }}</span></p>
+    <p class="tip rise" style="--i: 3"><b>{{ tipLabel }}</b><span>{{ tip }}</span></p>
   </section>
 </template>
 

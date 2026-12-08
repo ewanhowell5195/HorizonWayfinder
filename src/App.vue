@@ -25,10 +25,12 @@ import ResultsGate from "./components/ResultsGate.vue"
 import PartyScreen from "./components/PartyScreen.vue"
 import PlayScreen from "./components/PlayScreen.vue"
 import PartyBoard from "./components/PartyBoard.vue"
+import DuelBoard from "./components/DuelBoard.vue"
+import DuelResults from "./components/DuelResults.vue"
 import SpectateBar from "./components/SpectateBar.vue"
 import PartyGuessed from "./components/PartyGuessed.vue"
 import { PARTY_COLOURS, createParty, joinParty, leaveParty, localTime, onParty, onPartyView, party, partyName, partyView, savedSeat, sendParty, setPartyAway, setPartyName } from "./lib/party.js"
-import { cleanCode } from "./lib/partyRules.js"
+import { DUEL_ROUNDS, cleanCode, duelRound } from "./lib/partyRules.js"
 import { MAX_POINTS, ROUNDS, distanceLabel, formatDistance, points, readStore, shuffle, wait, writeStore } from "./lib/game.js"
 import { cauldronFor, loadCard } from "./lib/cauldrons.js"
 import { answerMarker, devMarker, partyPin, pin } from "./lib/markers.js"
@@ -52,6 +54,7 @@ const SWAP_FADE_MS = 200
 const SPHERE_COUNTS = __SPHERE_COUNTS__
 const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", setup: "setup", customise: "setup", challenge: "challenge", game: "game", atlas: "map", daily: "daily", results: "results", privacy: "privacy", party: "party", modes: "play" }
 const PARTY_TIME = "partyTime"
+const PARTY_DUEL = "partyDuel"
 // the PartyBoard width plus its margin
 const PARTY_BOARD_ROOM = 360
 const VIEW_SEND_MS = 200
@@ -132,6 +135,9 @@ const partySetup = ref(false)
 const partyPrefill = ref("")
 const playerName = ref(partyName())
 const partyTime = ref(TIME_LIMITS.includes(Number(readStore(PARTY_TIME))) && Number(readStore(PARTY_TIME)) ? Number(readStore(PARTY_TIME)) : DEFAULT_PARTY_TIME)
+const partyDuel = ref(readStore(PARTY_DUEL) === "true")
+const duelGame = ref(false)
+const duelView = ref(null)
 const partyLocked = ref(false)
 const partyGame = ref(null)
 const partySeed = ref(null)
@@ -277,7 +283,19 @@ const partyHere = computed(() => {
   return !isMenu.value && partyGame.value === party.code && (!party.state.game || partySeed.value === party.state.game.seed)
 })
 const spectating = computed(() => Boolean(partyGame.value && isRound.value && partyLocked.value && party.state?.phase === "round"))
-const partyLastRound = computed(() => Boolean(party.state?.game && party.state.game.index + 1 >= party.state.game.count))
+const duelPlayers = computed(() => {
+  const state = duelView.value
+  if (!duelGame.value || !state) {
+    return null
+  }
+  const players = party.state?.players || game?.partyPlayers || []
+  const you = party.state?.you || game?.partyYou
+  return state.players.map(id => {
+    const player = players.find(entry => entry.id === id)
+    return { id, you: id === you, name: player?.name || state.names[id], colour: PARTY_COLOURS[player?.colour ?? state.colours[id]], health: state.health[id] }
+  }).sort((a, b) => b.you - a.you)
+})
+const partyLastRound = computed(() => Boolean(party.state?.game && (party.state.game.duel ? party.state.game.duel.winner : party.state.game.index + 1 >= party.state.game.count)))
 
 let game = null
 let world = null
@@ -544,12 +562,12 @@ function spreadWeight(round, picked) {
   return Math.min(Math.max(nearest / SPREAD_METRES, NEAR_WEIGHT), 1)
 }
 
-function pickRounds(available) {
+function pickRounds(available, count = ROUNDS) {
   const recent = new Set(readJson(RECENT) || [])
   const tier = round => !found.value.has(round.name) ? 0 : recent.has(round.name) ? 2 : 1
   const left = available.slice()
   const picked = []
-  while (picked.length < ROUNDS && left.length) {
+  while (picked.length < count && left.length) {
     const best = Math.min(...left.map(tier))
     const pool = left.filter(round => tier(round) === best)
     const weights = pool.map(round => spreadWeight(round, picked))
@@ -559,6 +577,43 @@ function pickRounds(available) {
     left.splice(left.indexOf(choice), 1)
   }
   return shuffle(picked)
+}
+
+function cycleRounds(rounds, length, code) {
+  let cycled = rounds
+  for (let cycle = 1; cycled.length < length; cycle++) {
+    const random = seededRandom(parseInt(code.slice(-6), 36) + cycle)
+    const order = rounds.slice()
+    for (let n = order.length - 1; n > 0; n--) {
+      const k = Math.floor(random() * (n + 1))
+      const swap = order[n]
+      order[n] = order[k]
+      order[k] = swap
+    }
+    cycled = cycled.concat(order.map(round => Object.assign({}, round)))
+  }
+  return cycled
+}
+
+function growRounds() {
+  if (!game.duel || game.rounds.length >= game.index + 2) {
+    return
+  }
+  const base = game.rounds.slice(0, decodeSeed(game.seed).rounds.length).map(({ name, game: which, x, y, z, view }) => ({ name, game: which, x, y, z, view }))
+  game.rounds = game.rounds.concat(cycleRounds(base, game.index + 2, game.seed).slice(game.rounds.length))
+}
+
+function duelNote(number) {
+  const { heal, multiplier } = duelRound(number)
+  return heal ? "Healing round. The better guess wins back the difference in health." : multiplier > 1 ? `Damage ×${multiplier} this round. The lower score loses the difference.` : "The lower score loses the difference in health."
+}
+
+function setDuelState(state) {
+  game.duelState = state ? structuredClone(toRaw(state)) : null
+  duelView.value = game.duelState
+  if (result.value) {
+    result.value.lastRound = Boolean(game.duelState?.winner)
+  }
 }
 
 function addFound(name) {
@@ -935,6 +990,11 @@ function setPartyTime(value) {
   writeStore(PARTY_TIME, String(value))
 }
 
+function setPartyDuel(on) {
+  partyDuel.value = on
+  writeStore(PARTY_DUEL, String(on))
+}
+
 function resumePartyGame() {
   const state = toRaw(party.state)
   if (!state?.game) {
@@ -971,7 +1031,10 @@ function partyRoom() {
     const board = partyBoard.value?.$el
     return game?.state === "result" && board ? { inset: PARTY_NARROW_BOTTOM + board.offsetHeight + PARTY_NARROW_GAP } : {}
   }
-  return game?.state === "summary" ? { right: PARTY_BOARD_ROOM } : { left: PARTY_BOARD_ROOM }
+  if (game?.state === "summary") {
+    return game.duel ? {} : { right: PARTY_BOARD_ROOM }
+  }
+  return { left: PARTY_BOARD_ROOM }
 }
 
 function partyColour(id) {
@@ -1045,10 +1108,11 @@ async function startPartyGame(state) {
     partySeed.value = game?.party ? game.seed : null
     return
   }
-  const rounds = seed.rounds.map(round => Object.assign({}, byName.get(round.name), { view: round.view }))
   const index = fresh.game.index
+  const duel = Boolean(fresh.game.duel)
+  const rounds = cycleRounds(seed.rounds.map(round => Object.assign({}, byName.get(round.name), { view: round.view })), duel ? index + 2 : 0, fresh.game.seed)
   const results = partyResults(fresh, index, rounds, fullRules(seed.rules))
-  begin(rounds, seed.rules, seed.time, { party: fresh.code, seed: fresh.game.seed, index, results })
+  begin(rounds, seed.rules, seed.time, { party: fresh.code, seed: fresh.game.seed, index, results, duel })
   applyParty(fresh)
 }
 
@@ -1059,6 +1123,7 @@ function rebuildParty(state) {
   game.total = game.results.reduce((sum, entry) => sum + entry.score, 0)
   game.partyRounds = state.game.results.slice()
   game.index = state.game.index
+  growRounds()
   game.state = "round"
   game.guess = null
   game.pending = null
@@ -1073,6 +1138,7 @@ function finishPartyRound(state) {
   const round = game.rounds[game.index]
   const entries = state.game.results[game.index] || {}
   game.partyRounds = state.game.results.slice()
+  setDuelState(state.game.duel)
   const mine = entries[state.you] || game.pending || scoreGuess(round, null, game.rules).entry
   game.pending = null
   partyLocked.value = false
@@ -1096,6 +1162,9 @@ function applyParty(state) {
   }
   if (game.state === "summary") {
     return
+  }
+  if (game.duel && current.index === game.index) {
+    setDuelState(current.duel)
   }
   if (game.index < current.index) {
     if (game.state === "result" && game.index + 1 === current.index) {
@@ -1127,9 +1196,9 @@ function sendPartySettings() {
   if (!isPartyHost.value || party.state?.phase !== "lobby" || party.state.countdown || !choices.value.length) {
     return
   }
-  const picked = pickRounds(choices.value).map(round => Object.assign({}, round, { view: viewCode(pickView(viewRanges[round.name], Math.random)) }))
+  const picked = pickRounds(choices.value, partyDuel.value ? DUEL_ROUNDS : ROUNDS).map(round => Object.assign({}, round, { view: viewCode(pickView(viewRanges[round.name], Math.random)) }))
   const modeName = modeOf(rules.value)
-  sendParty({ type: "settings", settings: { seed: encodeSeed({ rules: rules.value, rounds: picked, time: partyTime.value }), time: partyTime.value, count: picked.length, mode: modeName, games: chosenGames.value, label: `${GAME_NAMES[chosenGames.value]}, ${MODE_NAMES[modeName]}` } })
+  sendParty({ type: "settings", settings: { seed: encodeSeed({ rules: rules.value, rounds: picked, time: partyTime.value }), time: partyTime.value, count: picked.length, duel: partyDuel.value, mode: modeName, games: chosenGames.value, label: `${GAME_NAMES[chosenGames.value]}, ${MODE_NAMES[modeName]}` } })
 }
 
 function dropParty() {
@@ -1533,14 +1602,14 @@ async function startRound(countdown = true, resumed = false) {
   timeLeft.value = current.time ? Math.max(Math.ceil(current.time - (current.started ? Date.now() - current.started : 0) / 1000), 0) : null
   status.index = current.index + 1
   loadCard(cauldronFor(status.index)).catch(error => console.warn(error))
-  status.count = current.rounds.length
+  status.count = current.duel ? null : current.rounds.length
   status.total = current.total
   status.progress = 0
   status.label = "Loading photosphere"
   status.countdown = COUNTDOWN
   status.waiting = false
   const tips = TIPS.concat(current.rules.compass ? [COMPASS_TIP] : [], current.rules.pan ? [PAN_TIP] : [LOCKED_TIP], current.rules.zoom ? [ZOOM_TIP] : [])
-  status.tip = tips[Math.floor(Math.random() * tips.length)]
+  status.tip = current.duel ? duelNote(current.index + 1) : tips[Math.floor(Math.random() * tips.length)]
   phase.value = "round"
   intro.value = countdown
   introRunning = countdown
@@ -1656,6 +1725,8 @@ function gameSnapshot() {
     partyYou: game.partyYou || null,
     partyRounds: game.partyRounds || [],
     partyPlayers: game.partyPlayers || [],
+    duel: Boolean(game.duel),
+    duelState: game.duelState || null,
     pending: game.pending || null,
     rounds: game.rounds.map(({ name, game: which, x, y, z, view }) => ({ name, game: which, x, y, z, view }))
   }
@@ -1716,13 +1787,15 @@ async function restoreGame(saved, { smooth = false, instant = false } = {}) {
   modesPage.value = false
   focusedRound.value = null
   resultsCollapsed.value = false
-  game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(saved.rules), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, started: saved.started ?? (saved.spent ? Date.now() - saved.spent : null), seconds: saved.seconds ?? null, daily: saved.daily || null, dailyScored: Boolean(saved.dailyScored), shared: Boolean(saved.shared), party: saved.party || null, partyYou: saved.partyYou || null, partyRounds: saved.partyRounds || [], partyPlayers: saved.partyPlayers || [], pending: null }
+  game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(saved.rules), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, started: saved.started ?? (saved.spent ? Date.now() - saved.spent : null), seconds: saved.seconds ?? null, daily: saved.daily || null, dailyScored: Boolean(saved.dailyScored), shared: Boolean(saved.shared), party: saved.party || null, partyYou: saved.partyYou || null, partyRounds: saved.partyRounds || [], partyPlayers: saved.partyPlayers || [], duel: Boolean(saved.duel), duelState: saved.duelState || null, pending: null }
+  duelGame.value = game.duel
+  duelView.value = game.duelState
   gameRules.value = game.rules
   gameTime.value = game.time
   partyGame.value = game.party
   partySeed.value = game.party ? game.seed : null
   status.index = game.index + 1
-  status.count = game.rounds.length
+  status.count = game.duel ? null : game.rounds.length
   status.total = game.total
   if (game.state === "round") {
     const current = game
@@ -1840,7 +1913,8 @@ function stopClock() {
 }
 
 function tickClock() {
-  const left = game.time * 1000 - clockSpent()
+  const cutoff = game.duel && party.state?.game?.index === game.index ? party.state.game.cutoff : null
+  const left = Math.min(game.time * 1000 - clockSpent(), cutoff ? localTime(cutoff) - Date.now() : Infinity)
   timeLeft.value = Math.max(Math.ceil(left / 1000), 0)
   if (left <= 0) {
     stopClock()
@@ -2084,7 +2158,7 @@ async function showResult(entry, animate = false) {
     lines[0].style.stroke = mine
   }
   focusedPlayer.value = null
-  result.value = { key: game.index, card: cauldronFor(game.index + 1), score: entry.score, shown: animate ? 0 : entry.score, distance: distanceLabel(entry), miss: Boolean(entry.miss), lastRound: game.index + 1 >= game.rounds.length, docked: !animate, animate }
+  result.value = { key: game.index, card: cauldronFor(game.index + 1), score: entry.score, shown: animate ? 0 : entry.score, distance: distanceLabel(entry), miss: Boolean(entry.miss), lastRound: game.duel ? Boolean(game.duelState?.winner) : game.index + 1 >= game.rounds.length, docked: !animate, animate }
   phase.value = "result"
   await nextTick()
   const points = [entry.guess, entry.answer].filter(Boolean)
@@ -2296,8 +2370,10 @@ async function showSummary(record = true, animate = true) {
     refreshScores()
   }
   summary.value = { seed: game.seed, total: game.total, max: game.rounds.length * MAX_POINTS, results: game.results.map(entry => ({ distance: distanceLabel(entry), score: entry.score })), time: Number.isFinite(totalSeconds(game)) ? clockLabel(totalSeconds(game)) : null, animate, settled: false, daily: null, share: null, shared: Boolean(game.shared) }
-  replaceScreen("results", resultsUrl(game))
-  summary.value.share = { results: location.origin + resultsUrl(game), challenge: game.daily ? `${location.origin}${import.meta.env.BASE_URL}${dailyPath(game.daily, game.total)}` : seedLink(game.seed, game.total) }
+  if (!game.duel) {
+    replaceScreen("results", resultsUrl(game))
+  }
+  summary.value.share = game.duel ? null : { results: location.origin + resultsUrl(game), challenge: game.daily ? `${location.origin}${import.meta.env.BASE_URL}${dailyPath(game.daily, game.total)}` : seedLink(game.seed, game.total) }
   if (game.daily) {
     const result = dailyResults.value[game.daily]
     const state = game.shared ? "shared" : game.dailyScored ? "working" : result?.score === game.total ? "scored" : "replay"
@@ -2335,8 +2411,9 @@ function next() {
     history.replaceState({ screen: history.state.screen }, "", location.href)
   }
   closeView()
-  if (game.index + 1 < game.rounds.length) {
+  if (game.duel ? !game.duelState?.winner : game.index + 1 < game.rounds.length) {
     game.index++
+    growRounds()
     game.state = "round"
     game.guess = null
     saveGame()
@@ -2431,13 +2508,15 @@ function resumeGame() {
   }
 }
 
-function begin(rounds, gameRulesValue, time = 0, { daily: day = null, dailyScored = false, party: code = null, seed = null, index = 0, results = [] } = {}) {
+function begin(rounds, gameRulesValue, time = 0, { daily: day = null, dailyScored = false, party: code = null, seed = null, index = 0, results = [], duel = false } = {}) {
   seedError.value = ""
   closeView()
   stopClock()
   paused = null
   const finished = game?.state === "summary"
-  game = { rounds, index, total: results.reduce((sum, entry) => sum + entry.score, 0), results, state: "round", guess: null, rules: fullRules(gameRulesValue), games: gamesOf(fullRules(gameRulesValue)), time, started: null, daily: day, dailyScored, party: code, partyYou: code ? toRaw(party.state).you : null, partyRounds: code ? toRaw(party.state).game.results.slice() : [], partyPlayers: code ? toRaw(party.state).players.slice() : [], pending: null }
+  game = { rounds, index, total: results.reduce((sum, entry) => sum + entry.score, 0), results, state: "round", guess: null, rules: fullRules(gameRulesValue), games: gamesOf(fullRules(gameRulesValue)), time, started: null, daily: day, dailyScored, party: code, partyYou: code ? toRaw(party.state).you : null, partyRounds: code ? toRaw(party.state).game.results.slice() : [], partyPlayers: code ? toRaw(party.state).players.slice() : [], duel, duelState: null, pending: null }
+  duelGame.value = duel
+  duelView.value = null
   partyLocked.value = false
   partyGame.value = code
   rememberRecent(rounds)
@@ -2644,11 +2723,13 @@ const stopPartyView = onPartyView((id, view) => {
 })
 const viewTicker = setInterval(shareView, VIEW_SEND_MS)
 
-watch(partyBoard, board => {
-  if (board && narrow.value && game?.state === "result" && !scoreReveal) {
+function fitNarrowResult() {
+  if (narrow.value && game?.state === "result" && !scoreReveal) {
     bigmap.value.fit(focusPoints(game.index), Object.assign(resultCard.value?.insets() || {}, partyRoom()))
   }
-})
+}
+
+watch(partyBoard, board => board && fitNarrowResult())
 
 function watchable() {
   return party.state?.players.find(player => player.id !== party.state.you && !player.left && !player.guessed)?.id || null
@@ -2680,7 +2761,7 @@ watch(() => party.error, error => {
   }
 })
 
-watch([() => party.state?.phase, isPartyHost, rules, partyTime, choices], sendPartySettings)
+watch([() => party.state?.phase, isPartyHost, rules, partyTime, partyDuel, choices], sendPartySettings)
 watch(partyHere, here => setPartyAway(!here), { immediate: true })
 
 const pageTitle = computed(() => {
@@ -2691,7 +2772,7 @@ const pageTitle = computed(() => {
     return "Results"
   }
   if (!isMenu.value) {
-    return `Round ${status.index} of ${status.count}`
+    return status.count ? `Round ${status.index} of ${status.count}` : `Round ${status.index}`
   }
   if (atlas.value) {
     return "World Map"
@@ -2805,7 +2886,7 @@ onBeforeUnmount(() => {
     <PhotoSphere ref="sphere" :active="sphereActive" :boxed="swapView" :faded="swapFading" @heading="setHeading" @hold="value => holding = value" @frame="value => framed = value" />
   </Teleport>
   <div id="map-full" class="map-full" :class="{ shown: swapView }" :inert="Boolean(watching)"></div>
-  <GameHud :time="timeLeft" :round="status.index" :count="status.count" :score="status.total" :heading="heading" :hidden="!isRound" :viewing="Boolean(viewing && !viewing.loading)" :clear="clearView" :mode="gameMode" :compass="gameRules.compass" :swapped="swapView" :faded="swapFading" />
+  <GameHud :time="timeLeft" :round="status.index" :count="status.count" :score="status.total" :duel="duelPlayers" :heading="heading" :hidden="!isRound" :viewing="Boolean(viewing && !viewing.loading)" :clear="clearView" :mode="gameMode" :compass="gameRules.compass" :swapped="swapView" :faded="swapFading" />
   <GuessPanel :hidden="!isRound" :held="clearView" :has-guess="hasGuess" :swapped="swapView" :waiting="partyWaiting" :mirrored="Boolean(watching)" :open="Boolean(watched?.open)" @guess="submitGuess" @swap="toggleSwap" @open="value => panelOpen = value">
     <Teleport to="#map-full" defer :disabled="!swapView">
       <MapView ref="minimap" pickable pois scale modes :faded="swapFading" @pick="placeGuess" />
@@ -2830,11 +2911,15 @@ onBeforeUnmount(() => {
     <ScoreReveal v-if="phase === `result` && result" ref="resultCard" :class="{ held: mapWaiting }" :key="result.key" :card="result.card" :score="result.shown" :distance="result.distance" :miss="result.miss" :last-round="result.lastRound" :docked="result.docked" :animate="result.animate" :snapped="Boolean(result.snapped)" :viewing="Boolean(viewing)" :refocus="Boolean(viewing?.outline && !viewing.loading)" :party="partyGame ? party.state : null" @next="next" @view="viewResult" @back="leaveView" @refocus="sphere.refocus()" @ready="on => sendParty({ type: 'ready', on })" @start="sendParty({ type: 'start' })" @cancel="sendParty({ type: 'cancel' })" />
   </Transition>
   <Transition name="card">
-    <PartyBoard v-if="partyGame && party.state && ((phase === `result` && result) || (phase === `summary` && summary)) && !viewing" ref="partyBoard" class="party-slot" :class="{ held: mapWaiting, summary: phase === `summary`, result: phase === `result` }" :state="party.state" :round="phase === `result` ? result.key : null" :ticks="phase === `result` && !partyLastRound && party.state.phase === `result`" :focused="focusedPlayer" @focus="focusPlayer" />
+    <DuelBoard v-if="duelGame && duelView && partyGame && party.state && phase === `result` && result && !viewing" ref="partyBoard" :key="result.key" class="party-slot result" :class="{ held: mapWaiting }" :state="party.state" :duel="duelView" :round="result.key" :ticks="!partyLastRound && party.state.phase === `result`" :focused="focusedPlayer" :animate="result.animate && !result.docked" :skipped="Boolean(result.snapped)" @focus="focusPlayer" @docked="fitNarrowResult" />
+    <PartyBoard v-else-if="!duelGame && partyGame && party.state && ((phase === `result` && result) || (phase === `summary` && summary)) && !viewing" ref="partyBoard" class="party-slot" :class="{ held: mapWaiting, summary: phase === `summary`, result: phase === `result` }" :state="party.state" :round="phase === `result` ? result.key : null" :ticks="phase === `result` && !partyLastRound && party.state.phase === `result`" :focused="focusedPlayer" @focus="focusPlayer" />
   </Transition>
   <ResultsGate v-if="resultsGate" @show="showSharedResults" @play="playSharedFirst" />
   <Transition name="card">
-    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summaryShown.results" :total="summaryShown.total" :time="summaryShown.time" :max="summary.max" :mode="gameMode" :share="summaryShown.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summaryShown.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults">
+    <DuelResults v-if="phase === `summary` && summary && !viewing && duelGame && duelView && duelPlayers" ref="finalResults" :class="{ held: mapWaiting }" :duel="duelView" :players="duelPlayers" :focused="focusedRound" @settled="summary.settled = true" @view="index => { summary.animate = false; focusRound(index) }">
+      <button type="button" :disabled="Boolean(party.state) && !isPartyHost && party.state.phase !== 'lobby'" @click="backToParty">{{ party.state && !isPartyHost && party.state.phase !== "lobby" ? "Waiting for the host" : "Back to party" }}</button>
+    </DuelResults>
+    <FinalResults v-else-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summaryShown.results" :total="summaryShown.total" :time="summaryShown.time" :max="summary.max" :mode="gameMode" :share="summaryShown.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summaryShown.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults">
       <button type="button" :disabled="Boolean(party.state) && !isPartyHost && party.state.phase !== 'lobby'" @click="backToParty">{{ party.state && !isPartyHost && party.state.phase !== "lobby" ? "Waiting for the host" : "Back to party" }}</button>
     </FinalResults>
   </Transition>
@@ -2861,12 +2946,12 @@ onBeforeUnmount(() => {
   <AreasScreen :visible="isMenu && !challenge && choosing && pickingAreas && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :location-counts="locationCounts" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" />
   <ScoresScreen :visible="isMenu && !challenge && scoresPage" back @back="goBack" :groups="breakdown" @best="viewBest" @replay="replay" />
   <PrivacyScreen :visible="isMenu && !challenge && privacyPage" back @back="goBack" />
-  <PartyScreen :visible="isMenu && !challenge && partyPage" back @back="goBack" :ready="canPlay" :state="party.state" :code="party.code" :error="party.error" :connecting="party.connecting" :name="playerName" :prefill="partyPrefill" :available="choices.length" :in-game="Boolean(partySeed && partySeed === party.state?.game?.seed)" @name="namePlayer" @create="startParty" @join="enterParty" @leave="quitParty" @ready="on => sendParty({ type: 'ready', on })" @start="sendParty({ type: 'start' })" @cancel="sendParty({ type: 'cancel' })" @customise="customiseParty" @resume="resumePartyGame" />
+  <PartyScreen :visible="isMenu && !challenge && partyPage" back @back="goBack" :ready="canPlay" :state="party.state" :code="party.code" :error="party.error" :connecting="party.connecting" :name="playerName" :prefill="partyPrefill" :available="choices.length" :in-game="Boolean(partySeed && partySeed === party.state?.game?.seed)" :duel="partyDuel" @duel="setPartyDuel" @name="namePlayer" @create="startParty" @join="enterParty" @leave="quitParty" @ready="on => sendParty({ type: 'ready', on })" @start="sendParty({ type: 'start' })" @cancel="sendParty({ type: 'cancel' })" @customise="customiseParty" @resume="resumePartyGame" />
   <PlayScreen :visible="isMenu && !challenge && modesPage" back @back="goBack" :ready="canPlay" @normal="goGames" @party="goParty" />
   <DailyScreen :visible="isMenu && !challenge && dailyPage" back @back="goBack" :ready="canPlay" :mode="dailyMode" :unplayed="dailyUnplayed" :today="dailyMode === 'hard' ? hardDaily : daily" :focus="dailyFocus" :results="dailyResults" :progress="dailyProgress" :finished="dailyFinished" :history="dailyHistory[dailyMode]" :other-history="dailyHistory[dailyMode === 'hard' ? 'normal' : 'hard']" :now="clockNow" :max="ROUNDS * MAX_POINTS" @mode="setDailyMode" @play="playDaily(dailyMode === 'hard')" @replay="row => startDaily(row.day, row.seed)" @open="openDaily" @today="goTo('daily')" @results="openDailyResults" />
   <SetupScreen :visible="isMenu && !challenge && setup && !(customising && phone)" back @back="goBack" :ready="canPlay" :scored="scored" :available="choices.length" :rounds="roundCount" :games="chosenGames" :mode="mode" :custom-rules="customRules" :best="best" :last="last" :average="average" :phone="phone" :time="partySetup ? partyTime : timeLimit" :default-time="partySetup ? DEFAULT_PARTY_TIME : DEFAULT_TIME" :limits="partySetup ? PARTY_LIMITS : TIME_LIMITS" :party="partySetup" @start="finishSetup" @mode="setMode" @rule="setRule" @reset-rules="resetRules" @time="value => partySetup ? setPartyTime(value) : setTimeLimit(value)" @customise="goTo('customise')" />
   <CustomiseScreen :visible="isMenu && !challenge && setup && customising && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :rounds="roundCount" :custom-rules="customRules" :party="partySetup" @start="finishSetup" @rule="setRule" />
-  <RoundIntro :visible="intro" :number="status.index" :count="status.count" :progress="status.progress" :label="status.label" :tip="status.tip" :mode="gameMode" :time="gameTime" :countdown="status.countdown" :steps="COUNTDOWN" :waiting="status.waiting" :held="status.held" @begin="startHeld" />
+  <RoundIntro :visible="intro" :number="status.index" :count="status.count" :progress="status.progress" :label="status.label" :tip="status.tip" :mode="gameMode" :time="gameTime" :countdown="status.countdown" :steps="COUNTDOWN" :waiting="status.waiting" :held="status.held" :tip-label="duelGame ? 'Duel' : 'Tip'" @begin="startHeld" />
 </template>
 
 <style scoped>

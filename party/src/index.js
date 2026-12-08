@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers"
-import { LONG_COUNTDOWN_MS, MAX_PLAYERS, SHORT_COUNTDOWN_MS, cleanCode, cleanName } from "../../src/lib/partyRules.js"
+import { DUEL_CUTOFF_MS, DUEL_HEALTH, DUEL_ROUNDS, LONG_COUNTDOWN_MS, MAX_PLAYERS, SHORT_COUNTDOWN_MS, cleanCode, cleanName, duelRound } from "../../src/lib/partyRules.js"
 
 const MAX_POINTS = 5000
 const INTRO_WAIT_MS = 30000
@@ -33,10 +33,10 @@ function cleanMapView(map) {
 }
 
 function cleanSettings(settings) {
-  if (!settings || typeof settings.seed !== "string" || !/^[0-9a-z]{10,400}$/.test(settings.seed) || !Number.isInteger(settings.time) || settings.time <= 0 || !Number.isInteger(settings.count) || settings.count < 1 || settings.count > MAX_ROUNDS) {
+  if (!settings || typeof settings.seed !== "string" || !/^[0-9a-z]{10,400}$/.test(settings.seed) || !Number.isInteger(settings.time) || settings.time <= 0 || !Number.isInteger(settings.count) || settings.count < 1 || settings.count > (settings.duel ? DUEL_ROUNDS : MAX_ROUNDS)) {
     return null
   }
-  return { seed: settings.seed, time: settings.time, count: settings.count, mode: String(settings.mode || "").slice(0, 20), games: String(settings.games || "").slice(0, 20), label: String(settings.label || "").slice(0, 80) }
+  return { seed: settings.seed, time: settings.time, count: settings.count, duel: Boolean(settings.duel), mode: String(settings.mode || "").slice(0, 20), games: String(settings.games || "").slice(0, 20), label: String(settings.label || "").slice(0, 80) }
 }
 
 export class Party extends DurableObject {
@@ -94,6 +94,9 @@ export class Party extends DurableObject {
     }
     if (!player) {
       const now = Date.now()
+      if (this.room.game?.duel) {
+        return "duel"
+      }
       if (this.room.players.length >= MAX_PLAYERS) {
         const gone = this.room.players.filter(entry => this.isLeft(entry, now)).sort((a, b) => (a.leftAt ?? 0) - (b.leftAt ?? 0))[0]
         if (!gone) {
@@ -132,6 +135,16 @@ export class Party extends DurableObject {
   active() {
     const now = Date.now()
     return this.room.players.filter(player => !this.isLeft(player, now))
+  }
+
+  playing() {
+    const duel = this.room.game?.duel
+    return duel ? this.active().filter(player => duel.players.includes(player.id)) : this.active()
+  }
+
+  hasNext() {
+    const game = this.room.game
+    return Boolean(game) && (game.duel ? !game.duel.winner : game.index + 1 < game.count)
   }
 
   async webSocketMessage(socket, text) {
@@ -200,7 +213,7 @@ export class Party extends DurableObject {
   handle(player, message) {
     const room = this.room
     const host = room.host === player.id
-    const waiting = room.phase === "lobby" || (room.phase === "result" && room.game && room.game.index + 1 < room.game.count)
+    const waiting = room.phase === "lobby" || (room.phase === "result" && this.hasNext())
     if (message.type === "name") {
       player.name = cleanName(message.name) || player.name
     } else if (message.type === "settings" && host && room.phase === "lobby" && !room.countdown) {
@@ -223,8 +236,11 @@ export class Party extends DurableObject {
       const results = room.game.results[room.game.index]
       if (!(player.id in results)) {
         results[player.id] = cleanEntry(message.entry)
+        if (room.game.duel && room.game.duel.players.includes(player.id)) {
+          room.game.cutoff ??= Date.now() + DUEL_CUTOFF_MS
+        }
       }
-    } else if (message.type === "lobby" && host && room.game && room.phase === "result" && room.game.index + 1 >= room.game.count) {
+    } else if (message.type === "lobby" && host && room.game && room.phase === "result" && !this.hasNext()) {
       this.toLobby()
     } else if (message.type === "leave") {
       this.remove(player)
@@ -313,8 +329,10 @@ export class Party extends DurableObject {
     if (!active.length) {
       return
     }
+    this.checkForfeit(now)
+    const playing = this.playing()
     if (room.countdown) {
-      if (active.every(player => player.ready)) {
+      if (playing.every(player => player.ready)) {
         if (room.phase === "result") {
           room.countdown.endsAt = now
         } else if (room.countdown.endsAt - now > SHORT_COUNTDOWN_MS) {
@@ -328,7 +346,7 @@ export class Party extends DurableObject {
     }
     if (room.phase === "intro") {
       const hostActive = active.find(player => player.id === room.host)
-      const loaded = active.every(player => player.loaded) || (now - room.game.introAt >= INTRO_WAIT_MS && (!hostActive || hostActive.loaded))
+      const loaded = playing.every(player => player.loaded) || (now - room.game.introAt >= INTRO_WAIT_MS && (!hostActive || hostActive.loaded))
       if (loaded) {
         room.phase = "round"
         room.game.startedAt = now
@@ -336,28 +354,98 @@ export class Party extends DurableObject {
     }
     if (room.phase === "round") {
       const results = room.game.results[room.game.index]
-      if (active.every(player => player.id in results) || now >= this.roundEnd()) {
-        room.players.forEach(player => {
-          if (!(player.id in results)) {
-            results[player.id] = null
-          }
-          player.ready = false
-        })
-        room.phase = "result"
+      if (playing.every(player => player.id in results) || now >= this.roundEnd()) {
+        this.endRound()
       }
     }
+  }
+
+  endRound() {
+    const room = this.room
+    const results = room.game.results[room.game.index]
+    room.players.forEach(player => {
+      if (!(player.id in results)) {
+        results[player.id] = null
+      }
+      player.ready = false
+    })
+    room.phase = "result"
+    if (room.game.duel) {
+      this.scoreDuel()
+    }
+  }
+
+  scoreDuel() {
+    const game = this.room.game
+    const duel = game.duel
+    const results = game.results[game.index]
+    const [first, second] = duel.players
+    const scores = { [first]: results[first]?.score || 0, [second]: results[second]?.score || 0 }
+    const { heal, multiplier } = duelRound(game.index + 1)
+    const leader = scores[first] > scores[second] ? first : scores[second] > scores[first] ? second : null
+    const gap = Math.abs(scores[first] - scores[second])
+    const health = Object.assign({}, duel.health)
+    let target = null
+    let change = 0
+    if (leader && heal) {
+      target = leader
+      change = Math.min(gap, DUEL_HEALTH - health[leader])
+      health[leader] += change
+    } else if (leader) {
+      target = leader === first ? second : first
+      change = -gap * multiplier
+      health[target] = Math.max(health[target] + change, 0)
+    }
+    duel.health = health
+    duel.rounds[game.index] = { scores, heal, multiplier, target, change, health }
+    if (!health[first] || !health[second]) {
+      duel.winner = health[first] ? first : second
+    }
+  }
+
+  checkForfeit(now) {
+    const room = this.room
+    const duel = room.game?.duel
+    if (!duel || duel.winner || room.phase === "lobby") {
+      return
+    }
+    const gone = duel.players.find(id => {
+      const player = room.players.find(entry => entry.id === id)
+      return !player || (player.droppedAt && now - player.droppedAt >= RECONNECT_GRACE_MS)
+    })
+    if (!gone) {
+      return
+    }
+    duel.winner = duel.players.find(id => id !== gone)
+    duel.forfeit = gone
+    if (room.phase !== "result") {
+      const results = room.game.results[room.game.index]
+      room.players.forEach(player => {
+        if (!(player.id in results)) {
+          results[player.id] = null
+        }
+        player.ready = false
+      })
+      room.phase = "result"
+    }
+    room.countdown = null
   }
 
   advance(now) {
     const room = this.room
     if (room.phase === "lobby") {
-      const { seed, time, count } = room.settings
-      room.game = { seed, time, count, index: 0, results: [{}], introAt: now, startedAt: null }
-    } else if (room.phase === "result" && room.game.index + 1 < room.game.count) {
+      const { seed, time, count, duel } = room.settings
+      const active = this.active()
+      if (duel && active.length !== 2) {
+        return
+      }
+      room.game = { seed, time, count, index: 0, results: [{}], introAt: now, startedAt: null, cutoff: null, duel: duel ? { players: active.map(player => player.id), names: Object.fromEntries(active.map(player => [player.id, player.name])), colours: Object.fromEntries(active.map(player => [player.id, player.colour])), health: Object.fromEntries(active.map(player => [player.id, DUEL_HEALTH])), rounds: [], winner: null, forfeit: null } : null }
+    } else if (room.phase === "result" && this.hasNext()) {
       room.game.index++
       room.game.results.push({})
       room.game.introAt = now
       room.game.startedAt = null
+      room.game.cutoff = null
     } else {
       return
     }
@@ -369,7 +457,8 @@ export class Party extends DurableObject {
   }
 
   roundEnd() {
-    return this.room.game.startedAt + this.room.game.time * 1000 + ROUND_GRACE_MS
+    const game = this.room.game
+    return Math.min(game.startedAt + game.time * 1000, game.cutoff ?? Infinity) + ROUND_GRACE_MS
   }
 
   nextWake() {
@@ -413,7 +502,7 @@ export class Party extends DurableObject {
       players: room.players.map(player => ({ id: player.id, name: player.name, colour: player.colour, ready: player.ready, connected: !player.droppedAt, left: this.isLeft(player, now), loaded: room.phase === "intro" && player.loaded, guessed: room.phase === "round" && player.id in current })),
       settings: room.settings,
       countdown: room.countdown,
-      game: game && { seed: game.seed, time: game.time, count: game.count, index: game.index, startedAt: game.startedAt, results: shown }
+      game: game && { seed: game.seed, time: game.time, count: game.count, index: game.index, startedAt: game.startedAt, cutoff: game.cutoff ?? null, results: shown, duel: game.duel ? Object.assign({}, game.duel, { rounds: game.duel.rounds.slice(0, shown.length) }) : null }
     }
   }
 

@@ -4,6 +4,14 @@ export const MAX_PLAYERS = 4
 export const NAME_LENGTH = 16
 export const LONG_COUNTDOWN_MS = 60000
 export const SHORT_COUNTDOWN_MS = 5000
+export const DUEL_HEALTH = 6000
+export const DUEL_HEAL_ROUND = 5
+export const DUEL_ROUNDS = 40
+export const DUEL_CUTOFF_MS = 15000
+
+export function duelRound(number) {
+  return { heal: number === DUEL_HEAL_ROUND, multiplier: number <= DUEL_HEAL_ROUND ? 1 : number - DUEL_HEAL_ROUND + 1 }
+}
 
 export function cleanCode(text) {
   const code = String(text || "").trim().toUpperCase()

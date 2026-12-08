@@ -6,10 +6,11 @@ import { PARTY_COLOURS, notReady, party } from "../lib/party.js"
 import ArrowIcon from "./ArrowIcon.vue"
 import MenuScreen from "./MenuScreen.vue"
 
-const ERRORS = { missing: "That party doesn't exist any more.", full: `That party is full. Up to ${MAX_PLAYERS} players can join.`, replaced: "Someone else took your place in the party.", bad: "Couldn't join that party." }
+const ERRORS = { missing: "That party doesn't exist any more.", full: `That party is full. Up to ${MAX_PLAYERS} players can join.`, replaced: "Someone else took your place in the party.", duel: "That party is in the middle of a duel. Try again once it's over.", bad: "Couldn't join that party." }
+const PARTY_MODES = [{ id: false, name: "Standard", note: "Everyone plays the same rounds for the best total" }, { id: true, name: "Duel", note: "Two players, 6,000 health, until one is out" }]
 
-const props = defineProps({ visible: Boolean, back: Boolean, ready: Boolean, state: Object, code: String, error: String, connecting: Boolean, name: String, prefill: String, available: Number, inGame: Boolean })
-const emit = defineEmits(["back", "name", "create", "join", "leave", "ready", "start", "cancel", "customise", "resume"])
+const props = defineProps({ visible: Boolean, back: Boolean, ready: Boolean, state: Object, code: String, error: String, connecting: Boolean, name: String, prefill: String, available: Number, inGame: Boolean, duel: Boolean })
+const emit = defineEmits(["back", "name", "create", "join", "leave", "ready", "start", "cancel", "customise", "resume", "duel"])
 
 const nameText = ref(props.name || "")
 const codeText = ref(props.prefill || "")
@@ -28,6 +29,8 @@ const errorText = computed(() => props.error ? ERRORS[props.error] || ERRORS.bad
 const link = computed(() => props.code ? `${location.origin}/party/${props.code}` : "")
 const present = computed(() => props.state ? props.state.players.filter(player => !player.left) : [])
 const waitingOn = computed(() => present.value.filter(player => player.id !== props.state.host && !player.ready))
+const duelBlocked = computed(() => Boolean(props.state?.settings?.duel && present.value.length !== 2))
+const gameLabel = computed(() => props.state?.settings ? `${props.state.settings.duel ? "Duel, " : ""}${props.state.settings.label}` : "")
 
 watch(() => props.name, value => nameText.value = value || "")
 watch(() => props.prefill, value => {
@@ -152,6 +155,12 @@ onBeforeUnmount(() => {
       </ol>
       <template v-if="lobby">
         <div v-if="isHost" class="group rise" style="--i: 5">
+          <small class="label">Mode</small>
+          <div class="modes" role="radiogroup" aria-label="Mode">
+            <button v-for="option in PARTY_MODES" :key="option.name" class="choice mode" :class="{ selected: duel === option.id }" type="button" role="radio" :aria-checked="duel === option.id" :disabled="Boolean(state.countdown)" @click="emit('duel', option.id)"><strong class="caps">{{ option.name }}</strong><span>{{ option.note }}</span></button>
+          </div>
+        </div>
+        <div v-if="isHost" class="group rise" style="--i: 6">
           <small class="label">Game</small>
           <div class="game">
             <p class="settings">{{ state.settings?.label || "No photospheres match these settings" }}</p>
@@ -160,27 +169,29 @@ onBeforeUnmount(() => {
         </div>
         <div v-else class="group rise" style="--i: 5">
           <small class="label">Game</small>
-          <p class="settings">{{ state.settings?.label || "The host is choosing" }}</p>
+          <p class="settings">{{ gameLabel || "The host is choosing" }}</p>
         </div>
       </template>
       <div v-if="!lobby" class="controls rise" style="--i: 9">
         <button class="action" type="button" :disabled="!ready" @click="emit('resume')">{{ inGame ? "Back to the game" : "Join the game" }}<ArrowIcon /></button>
         <div class="meta">
-          <strong>Round {{ state.game.index + 1 }} of {{ state.game.count }}</strong>
+          <strong>Round {{ state.game.index + 1 }}<template v-if="!state.game.duel"> of {{ state.game.count }}</template></strong>
           <span>{{ inGame ? "The game is on" : "You get 0 for the rounds you missed" }}</span>
         </div>
       </div>
       <div v-else class="controls rise" style="--i: 9">
         <template v-if="isHost">
-          <button v-if="!state.countdown" class="action" type="button" :disabled="!ready || !state.settings || !available" @click="emit('start')">Start<ArrowIcon /></button>
+          <button v-if="!state.countdown" class="action" type="button" :disabled="!ready || !state.settings || !available || duelBlocked" @click="emit('start')">Start<ArrowIcon /></button>
           <button v-else class="action secondary" type="button" @click="emit('cancel')">Cancel</button>
         </template>
         <button v-else class="action" :class="{ secondary: you?.ready }" type="button" :disabled="Boolean(state.countdown && you?.ready)" @click="emit('ready', !you?.ready)"><template v-if="you?.ready">Ready<svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12.5 5 5L20 6.5" /></svg></template><template v-else>I'm ready</template></button>
         <div class="meta">
           <strong v-if="countdown !== null">Starting in {{ countdown }}</strong>
+          <strong v-else-if="duelBlocked">A duel needs exactly 2 players</strong>
           <strong v-else-if="isHost">{{ waitingOn.length ? notReady(waitingOn) : present.length > 1 ? "Everyone is ready" : "Waiting for players" }}</strong>
           <strong v-else>Waiting for the host</strong>
-          <span>{{ state.settings ? `${state.settings.count} rounds, ${timeLabel(state.settings.time)} each` : "" }}</span>
+          <span v-if="state.settings?.duel">Duel, {{ timeLabel(state.settings.time) }} rounds</span>
+          <span v-else>{{ state.settings ? `${state.settings.count} rounds, ${timeLabel(state.settings.time)} each` : "" }}</span>
         </div>
       </div>
       <div class="rise" style="--i: 10">
@@ -328,6 +339,28 @@ onBeforeUnmount(() => {
 
 .players li.empty .swatch {
   grid-row: auto;
+}
+
+.modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  max-width: 560px;
+}
+
+.mode {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  user-select: none;
+}
+
+.mode strong {
+  font-size: 20px;
+}
+
+.mode span {
+  font-size: 12px;
 }
 
 .game {

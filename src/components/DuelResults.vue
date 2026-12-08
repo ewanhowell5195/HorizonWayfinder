@@ -1,0 +1,246 @@
+<script setup>
+  import { computed, onMounted, ref } from "vue"
+  import { DUEL_HEAL_ROUND, DUEL_HEALTH } from "../lib/partyRules.js"
+
+  const GRAPH_WIDTH = 320
+  const GRAPH_HEIGHT = 120
+  const GRAPH_PAD = 6
+
+  const props = defineProps({ duel: Object, players: Array, focused: Number })
+  const emit = defineEmits(["view", "settled"])
+
+  const root = ref(null)
+
+  const fighters = computed(() => props.duel.players.map(id => props.players.find(player => player.id === id)).filter(Boolean).sort((a, b) => b.you - a.you))
+  const winner = computed(() => fighters.value.find(player => player.id === props.duel.winner) || null)
+  const quitter = computed(() => props.duel.forfeit ? fighters.value.find(player => player.id === props.duel.forfeit) : null)
+  const played = computed(() => props.duel.rounds.length)
+  const title = computed(() => winner.value ? winner.value.you ? "You win" : `${winner.value.name} wins` : "Duel over")
+  const subtitle = computed(() => {
+    const rounds = `${played.value} ${played.value === 1 ? "round" : "rounds"}`
+    return quitter.value ? `${quitter.value.you ? "You" : quitter.value.name} left after ${rounds}` : `Won in ${rounds}`
+  })
+
+  function healthAt(id, n) {
+    for (let k = n - 1; k >= 0; k--) {
+      if (props.duel.rounds[k]) {
+        return props.duel.rounds[k].health[id]
+      }
+    }
+    return DUEL_HEALTH
+  }
+
+  function x(n) {
+    return GRAPH_PAD + n / Math.max(played.value, 1) * (GRAPH_WIDTH - GRAPH_PAD * 2)
+  }
+
+  function y(health) {
+    return GRAPH_PAD + (1 - health / DUEL_HEALTH) * (GRAPH_HEIGHT - GRAPH_PAD * 2)
+  }
+
+  const lines = computed(() => fighters.value.map(player => ({ player, points: Array.from({ length: played.value + 1 }, (_, n) => `${x(n).toFixed(1)},${y(healthAt(player.id, n)).toFixed(1)}`).join(" ") })))
+  const rows = computed(() => props.duel.rounds.map((outcome, n) => {
+    const target = outcome && fighters.value.find(player => player.id === outcome.target)
+    return { n, outcome, scores: fighters.value.map(player => ({ player, score: outcome?.scores[player.id] ?? 0 })), target }
+  }))
+
+  function room() {
+    const box = root.value.getBoundingClientRect()
+    return innerWidth >= 900 ? { left: box.right + 24 } : { inset: innerHeight - box.top + 24 }
+  }
+
+  onMounted(() => emit("settled"))
+
+  defineExpose({ room })
+</script>
+
+<template>
+  <div ref="root" class="duel-results panel">
+    <p class="eyebrow">Duel</p>
+    <h2 :style="{ color: winner?.colour }">{{ title }}</h2>
+    <p class="sub">{{ subtitle }}</p>
+    <svg class="graph" :viewBox="`0 0 ${GRAPH_WIDTH} ${GRAPH_HEIGHT}`" role="img" aria-label="Health over the duel">
+      <line class="axis" :x1="GRAPH_PAD" :x2="GRAPH_WIDTH - GRAPH_PAD" :y1="y(0)" :y2="y(0)" />
+      <line v-if="played >= DUEL_HEAL_ROUND" class="heal" :x1="x(DUEL_HEAL_ROUND)" :x2="x(DUEL_HEAL_ROUND)" :y1="GRAPH_PAD" :y2="y(0)" />
+      <polyline v-for="line in lines" :key="line.player.id" :points="line.points" :stroke="line.player.colour" />
+    </svg>
+    <div class="legend">
+      <span v-for="player in fighters" :key="player.id" :style="{ '--party': player.colour }"><i class="swatch"></i>{{ player.you ? "You" : player.name }}<strong>{{ (duel.health[player.id] ?? 0).toLocaleString() }}</strong></span>
+    </div>
+    <ol class="rounds">
+      <li v-for="row in rows" :key="row.n" :class="{ active: row.n === focused }">
+        <button type="button" :title="`Show round ${row.n + 1} on the map`" @click="emit('view', row.n)">
+          <span class="number">{{ row.n + 1 }}</span>
+          <span class="scores"><span v-for="score in row.scores" :key="score.player.id" :style="{ color: score.player.colour }">{{ score.score.toLocaleString() }}</span></span>
+          <span v-if="row.outcome?.change" class="change" :class="{ healed: row.outcome.change > 0 }" :style="{ '--party': row.target?.colour }"><i class="swatch"></i>{{ row.outcome.change > 0 ? "+" : "" }}{{ row.outcome.change.toLocaleString() }}</span>
+          <span v-else class="change none">No damage</span>
+        </button>
+      </li>
+    </ol>
+    <div class="actions button-row bright">
+      <slot />
+    </div>
+  </div>
+</template>
+
+<style scoped>
+  .duel-results {
+    position: fixed;
+    z-index: 6;
+    left: max(24px, 4vw);
+    top: 50%;
+    display: grid;
+    gap: 10px;
+    width: min(360px, calc(100vw - 32px));
+    max-height: calc(100vh - 140px);
+    padding: 18px;
+    overflow-y: auto;
+    translate: 0 -50%;
+  }
+
+  .eyebrow {
+    margin: 0;
+  }
+
+  h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 44px;
+    font-weight: 400;
+    line-height: 1;
+    text-transform: uppercase;
+  }
+
+  .sub {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .graph {
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  .graph polyline {
+    fill: none;
+    stroke-width: 2.5;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+
+  .axis {
+    stroke: rgba(255, 255, 255, 0.15);
+  }
+
+  .graph .heal {
+    stroke: #62d26f;
+    stroke-dasharray: 3 4;
+    opacity: 0.6;
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    font-size: 13px;
+  }
+
+  .legend span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .legend strong {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .swatch {
+    width: 9px;
+    height: 9px;
+    background: var(--party);
+    border-radius: 50%;
+  }
+
+  .rounds {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .rounds button {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 6px 10px;
+    font-size: 13px;
+    text-align: left;
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid transparent;
+    user-select: none;
+  }
+
+  .rounds button:hover {
+    background: rgba(255, 255, 255, 0.1);
+    filter: none;
+  }
+
+  .rounds li.active button {
+    border-color: var(--accent);
+  }
+
+  .number {
+    color: var(--muted);
+  }
+
+  .scores {
+    display: flex;
+    gap: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .change {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: #ef5b5b;
+  }
+
+  .change.healed {
+    color: #62d26f;
+  }
+
+  .change.none {
+    font-weight: 400;
+    color: var(--muted);
+  }
+
+  .actions {
+    margin-top: 6px;
+  }
+
+  @media (max-width: 899px) {
+    .duel-results {
+      left: 50%;
+      top: auto;
+      bottom: 16px;
+      max-height: 55vh;
+      translate: -50% 0;
+    }
+
+    h2 {
+      font-size: 34px;
+    }
+  }
+</style>

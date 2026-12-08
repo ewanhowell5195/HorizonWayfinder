@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { MODE_NAMES } from "../lib/rules.js"
 import HudCompass from "./HudCompass.vue"
 
-const props = defineProps({ round: Number, count: Number, score: Number, heading: Number, hidden: Boolean, viewing: Boolean, clear: Boolean, mode: String, compass: Boolean, swapped: Boolean, faded: Boolean, time: { type: Number, default: null } })
+const props = defineProps({ round: Number, count: Number, score: Number, heading: Number, hidden: Boolean, viewing: Boolean, clear: Boolean, mode: String, compass: Boolean, swapped: Boolean, faded: Boolean, time: { type: Number, default: null }, duel: Array })
 
 const LOW_SECONDS = 10
 const emblem = computed(() => `/rounds/${(props.round - 1) % 5 + 1}.webp`)
@@ -70,11 +70,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="hud" :class="{ hidden: hidden && !viewing, 'compass-only': viewing || leftView, clear }">
-    <div ref="stats" class="stats">
+    <div ref="stats" class="stats" :class="{ duel }">
       <img class="emblem" :src="emblem" alt="">
-      <div class="stat"><span>Round</span><strong>{{ round }} / {{ count }}</strong></div>
-      <div class="stat"><span>Score</span><strong>{{ score.toLocaleString() }}</strong></div>
-      <div v-if="mode !== 'normal'" class="stat"><span>Mode</span><strong class="mode">{{ MODE_NAMES[mode] }}</strong></div>
+      <div class="stat"><span>Round</span><strong>{{ round }}<template v-if="count"> / {{ count }}</template></strong></div>
+      <template v-if="duel">
+        <div v-for="player in duel" :key="player.id" class="stat health" :style="{ '--party': player.colour }"><span>{{ player.you ? "You" : player.name }}</span><strong>{{ player.health.toLocaleString() }}</strong></div>
+      </template>
+      <div v-else class="stat"><span>Score</span><strong>{{ score.toLocaleString() }}</strong></div>
+      <div v-if="mode !== 'normal'" class="stat mode-stat"><span>Mode</span><strong class="mode">{{ MODE_NAMES[mode] }}</strong></div>
     </div>
     <Teleport to="#sphere-box" defer :disabled="!swapped">
       <HudCompass v-if="showsCompass" ref="compassView" :heading="heading" :boxed="swapped" :faded="faded" :placement="placement" :raised="clear" />
@@ -154,6 +157,14 @@ onBeforeUnmount(() => {
   margin-right: -2px;
 }
 
+.stat.health span {
+  max-width: 90px;
+  overflow: hidden;
+  color: var(--party);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .stat .mode {
   color: var(--accent);
 }
@@ -215,6 +226,14 @@ onBeforeUnmount(() => {
 
   .round-timer.raised {
     translate: -50% calc(-35.5px - 10.5 * var(--u));
+  }
+
+  .stats.duel .emblem, .stats.duel .mode-stat {
+    display: none;
+  }
+
+  .stat.health span {
+    max-width: 64px;
   }
 }
 </style>
