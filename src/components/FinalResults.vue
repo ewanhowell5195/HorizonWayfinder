@@ -33,7 +33,7 @@ function rayGradient() {
   return `conic-gradient(${stops.join(", ")})`
 }
 
-const props = defineProps({ results: Array, total: Number, max: Number, mode: String, share: Object, shared: Boolean, daily: Object, animate: Boolean, focused: Number, collapsed: Boolean })
+const props = defineProps({ results: Array, total: Number, time: String, max: Number, mode: String, share: Object, shared: Boolean, daily: Object, animate: Boolean, focused: Number, collapsed: Boolean })
 const emit = defineEmits(["menu", "again", "view", "settled", "collapse"])
 const playing = props.animate
 const shown = ref(playing ? 0 : props.total)
@@ -193,7 +193,7 @@ defineExpose({ room, skip })
         <div class="score">
           <strong :key="pulse" :class="pulse ? bump : null">{{ shown.toLocaleString() }}</strong>
         </div>
-        <span class="out-of">out of {{ max.toLocaleString() }}<template v-if="modeName"> &middot; {{ modeName }}</template></span>
+        <span class="out-of">out of {{ max.toLocaleString() }}<template v-if="modeName"> &middot; {{ modeName }}</template><template v-if="time"> &middot; {{ time }}</template></span>
       </div>
       <ol ref="rounds" class="rounds">
         <li v-for="(result, n) in results" :key="n" :class="{ shown: n < visible, active: n === focused }">

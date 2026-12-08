@@ -34,7 +34,7 @@ import { decodeScore, decodeSeed, encodeSeed, seededRandom, seedLink } from "./l
 import { useMedia } from "./lib/media.js"
 import { codeView, pickView, viewCode } from "./lib/view.js"
 import { dailyDay, dailyName, dailyOfParams, dailyPath, dailyQuery, dayLabel, fetchDaily, fetchDailyHistory, isHard, keyDay, postDaily, todayUtc, yesterdayUtc } from "./lib/daily.js"
-import { decodeGuesses, guessCode, resultsPath } from "./lib/results.js"
+import { decodeGuesses, decodeSeconds, guessCode, resultsPath } from "./lib/results.js"
 
 const COUNTDOWN = 3
 const SEPARATE_PIECE = "hfw-east"
@@ -196,7 +196,7 @@ const playing = computed(() => isRound.value && !intro.value)
 const swapView = computed(() => swapped.value && playing.value)
 const infoBar = computed(() => {
   if (phase.value === "summary" && summary.value && focusedRound.value !== null) {
-    return { title: `Round ${focusedRound.value + 1}`, focus: true }
+    return { title: `Round ${focusedRound.value + 1}`, focus: true, seconds: game.results[focusedRound.value]?.seconds }
   }
   const picked = atlas.value && pool.value.find(round => round.name === atlasPicked.value)
   if (picked) {
@@ -450,10 +450,10 @@ function startDaily(day, seed, scored = false) {
   playSeed(seed, { daily: day, dailyScored: scored })
 }
 
-function submitDaily(day, score, g) {
-  saveDailyResult(day, { score, g, percentile: null, players: null, average: null, spread: null })
+function submitDaily(day, score, g, t) {
+  saveDailyResult(day, { score, g, t, percentile: null, players: null, average: null, spread: null })
   postDaily(day, score).then(({ percentile, players, average, spread }) => {
-    const result = { score, g, percentile, players, average, spread }
+    const result = { score, g, t, percentile, players, average, spread }
     saveDailyResult(day, result)
     if (summary.value?.daily?.day === day) {
       summary.value.daily = Object.assign({}, summary.value.daily, result, { state: "scored" })
@@ -694,7 +694,13 @@ function statsLabel(stats) {
     return "No stats yet"
   }
   const plays = `${stats.count} ${stats.count === 1 ? "player" : "players"}`
-  return `Difficulty ${stats.difficulty} / 10, average score ${stats.average.toLocaleString("en")}, average distance ${formatDistance(stats.distance)}, from ${plays}`
+  const time = stats.seconds ? `, average time ${clockLabel(stats.seconds)}` : ""
+  return `Difficulty ${stats.difficulty} / 10, average score ${stats.average.toLocaleString("en")}, average distance ${formatDistance(stats.distance)}${time}, from ${plays}`
+}
+
+function clockLabel(seconds) {
+  const whole = Math.round(seconds)
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`
 }
 
 function atlasInfo(round) {
@@ -1223,6 +1229,7 @@ function gameSnapshot() {
     guess: game.guess && { x: game.guess.x, y: game.guess.y },
     time: game.time,
     started: game.started,
+    seconds: game.seconds,
     daily: game.daily,
     dailyScored: game.dailyScored,
     shared: game.shared,
@@ -1283,7 +1290,7 @@ async function restoreGame(saved, { smooth = false } = {}) {
   privacyPage.value = false
   focusedRound.value = null
   resultsCollapsed.value = false
-  game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(saved.rules), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, started: saved.started ?? (saved.spent ? Date.now() - saved.spent : null), daily: saved.daily || null, dailyScored: Boolean(saved.dailyScored), shared: Boolean(saved.shared) }
+  game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(saved.rules), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, started: saved.started ?? (saved.spent ? Date.now() - saved.spent : null), seconds: saved.seconds ?? null, daily: saved.daily || null, dailyScored: Boolean(saved.dailyScored), shared: Boolean(saved.shared) }
   gameRules.value = game.rules
   gameTime.value = game.time
   status.index = game.index + 1
@@ -1363,15 +1370,19 @@ function clockSpent() {
   return game?.started ? Date.now() - game.started : 0
 }
 
+function roundSeconds() {
+  return Math.round(clockSpent() / 100) / 10
+}
+
 function startClock() {
   stopClock()
+  if (game?.state === "round" && !game.started) {
+    game.started = Date.now()
+    saveGame()
+  }
   if (!game?.time || game.state !== "round") {
     timeLeft.value = null
     return
-  }
-  if (!game.started) {
-    game.started = Date.now()
-    saveGame()
   }
   clock = { timer: 0 }
   tickClock()
@@ -1411,6 +1422,7 @@ function timeUp() {
 
 async function finishRound(round, entry) {
   stopClock()
+  entry.seconds = roundSeconds()
   game.total += entry.score
   game.results.push(entry)
   addFound(round.name)
@@ -1431,7 +1443,7 @@ async function submitGuess() {
   const round = game.rounds[game.index]
   const { entry, spot } = scoreGuess(round, { x: game.guess.x, y: game.guess.y }, game.rules)
   if (!found.value.has(round.name)) {
-    recordGuess(round.name, { score: entry.score, game: spot.layer.game, x: Math.round(spot.worldX * 10) / 10, y: Math.round(spot.worldY * 10) / 10, mode: modeOf(game.rules) === "hard" ? "hard" : null })
+    recordGuess(round.name, { score: entry.score, game: spot.layer.game, x: Math.round(spot.worldX * 10) / 10, y: Math.round(spot.worldY * 10) / 10, mode: modeOf(game.rules) === "hard" ? "hard" : null, seconds: roundSeconds(), limit: game.time })
   }
   await finishRound(round, entry)
 }
@@ -1467,8 +1479,12 @@ function falloffScale(rules, which, separate) {
   return full && covered ? Math.min(covered / full, 1) : 1
 }
 
+function totalSeconds(finished) {
+  return finished.results.every(entry => typeof entry.seconds === "number") ? finished.results.reduce((sum, entry) => sum + entry.seconds, 0) : finished.seconds ?? null
+}
+
 function resultsUrl(finished) {
-  return import.meta.env.BASE_URL + resultsPath({ daily: finished.daily, seed: finished.seed, code: guessCode(finished.results), total: finished.total })
+  return import.meta.env.BASE_URL + resultsPath({ daily: finished.daily, seed: finished.seed, code: guessCode(finished.results), total: finished.total, seconds: totalSeconds(finished) })
 }
 
 let resultsToken = 0
@@ -1515,6 +1531,7 @@ async function resultsSnapshot() {
     guess: null,
     time: seed.time || 0,
     started: null,
+    seconds: decodeSeconds(params.get("t")),
     daily: day,
     dailyScored: false,
     shared: !played,
@@ -1586,7 +1603,7 @@ function playSharedFirst() {
 
 function openDailyResults(day) {
   const result = dailyResults.value[day]
-  enter("results", import.meta.env.BASE_URL + resultsPath({ daily: day, code: result.g, total: result.score }))
+  enter("results", import.meta.env.BASE_URL + resultsPath({ daily: day, code: result.g, total: result.score, seconds: result.t }))
   show("results")
 }
 
@@ -1795,7 +1812,7 @@ async function showSummary(record = true) {
     writeStore(key("scoreSum"), (storedScore(key("scoreSum")) || 0) + game.total)
     refreshScores()
   }
-  summary.value = { seed: game.seed, total: game.total, max: game.rounds.length * MAX_POINTS, results: game.results.map(entry => ({ distance: distanceLabel(entry), score: entry.score })), animate: true, settled: false, daily: null, share: null, shared: Boolean(game.shared) }
+  summary.value = { seed: game.seed, total: game.total, max: game.rounds.length * MAX_POINTS, results: game.results.map(entry => ({ distance: distanceLabel(entry), score: entry.score })), time: Number.isFinite(totalSeconds(game)) ? clockLabel(totalSeconds(game)) : null, animate: true, settled: false, daily: null, share: null, shared: Boolean(game.shared) }
   replaceScreen("results", resultsUrl(game))
   summary.value.share = { results: location.origin + resultsUrl(game), challenge: game.daily ? `${location.origin}${import.meta.env.BASE_URL}${dailyPath(game.daily, game.total)}` : seedLink(game.seed, game.total) }
   if (game.daily) {
@@ -1805,7 +1822,7 @@ async function showSummary(record = true) {
     if (game.dailyScored) {
       game.dailyScored = false
       saveGame()
-      submitDaily(game.daily, game.total, guessCode(game.results))
+      submitDaily(game.daily, game.total, guessCode(game.results), totalSeconds(game))
     } else if (state === "scored") {
       const shown = summary.value
       refreshDailyResult(game.daily).then(fresh => {
@@ -1854,14 +1871,15 @@ async function viewRound(index) {
   const round = game.rounds[index]
   const title = `Round ${index + 1}`
   const outline = !game.rules.pan
+  const seconds = game.results[index]?.seconds
   showStats(round.name)
   sphere.value.setControls({ pan: true, zoom: true })
   sphere.value.setOutline(outline)
   if (presentedRound === index) {
-    viewing.value = { title, outline, loading: false }
+    viewing.value = { title, outline, loading: false, seconds }
     return
   }
-  viewing.value = { title, outline, loading: true }
+  viewing.value = { title, outline, loading: true, seconds }
   try {
     const bitmap = await sphere.value.decode(`/photospheres/${round.name}.avif`)
     if (token !== viewToken) {
@@ -1872,7 +1890,7 @@ async function viewRound(index) {
     sphere.value.present(sphere.value.upload(bitmap), view.yaw, view.pitch)
     presentedRound = index
     presentedAtlas = null
-    viewing.value = { title, outline, loading: false }
+    viewing.value = { title, outline, loading: false, seconds }
   } catch (error) {
     console.warn(error)
     if (token === viewToken) {
@@ -2260,7 +2278,7 @@ onBeforeUnmount(() => {
   </Transition>
   <ResultsGate v-if="resultsGate" @show="showSharedResults" @play="playSharedFirst" />
   <Transition name="card">
-    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :max="summary.max" :mode="gameMode" :share="summary.share" :shared="summary.shared" :daily="summary.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults" />
+    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :time="summary.time" :max="summary.max" :mode="gameMode" :share="summary.share" :shared="summary.shared" :daily="summary.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults" />
   </Transition>
   <Transition name="card">
     <div v-if="infoBar" class="panel viewing" :class="{ mapped: infoBar.focus && !viewing && !atlas, covered: infoBar.focus && !viewing && !atlas && narrow && !resultsCollapsed }" :style="{ '--focus-peek': `${focusPeek}px` }">
@@ -2269,6 +2287,8 @@ onBeforeUnmount(() => {
       <span v-else-if="typeof infoBar.best === `number`" class="viewing-best">Your closest guess <strong>{{ formatDistance(infoBar.best) }}</strong></span>
       <span v-else-if="infoBar.best" class="viewing-best">{{ MISSED[infoBar.best] }}</span>
       <span v-if="viewStats" class="viewing-best" :title="statsLabel(viewStats)">Average difficulty <strong>{{ viewStats.difficulty }}</strong> / 10</span>
+      <span v-if="typeof infoBar.seconds === `number`" class="viewing-best">Your time <strong>{{ clockLabel(infoBar.seconds) }}</strong><template v-if="viewStats?.seconds">, average <strong>{{ clockLabel(viewStats.seconds) }}</strong></template></span>
+      <span v-else-if="viewStats?.seconds" class="viewing-best">Average time <strong>{{ clockLabel(viewStats.seconds) }}</strong></span>
       <button v-if="viewing?.outline && !viewing.loading" class="secondary" type="button" @click="sphere.refocus()">Refocus view</button>
       <button v-if="infoBar.focus" class="secondary" type="button" @click="toggleFocusView"><SwapText :text="viewing ? 'View map' : 'View photosphere'" /></button>
       <button v-else class="secondary" type="button" @click="leaveView">{{ atlas ? "Back to the map" : "Back to results" }}</button>

@@ -34,6 +34,10 @@ export function decodeGuesses(code, count) {
   return guesses.includes(undefined) ? null : guesses
 }
 
-export function resultsPath({ daily, seed, code, total }) {
-  return `results?${daily ? dailyQuery(daily) : `seed=${seed}`}&g=${code}&s=${total}`
+export function resultsPath({ daily, seed, code, total, seconds }) {
+  return `results?${daily ? dailyQuery(daily) : `seed=${seed}`}&g=${code}&s=${total}${Number.isFinite(seconds) ? `&t=${Math.round(seconds)}` : ""}`
+}
+
+export function decodeSeconds(text) {
+  return /^\d+$/.test(text || "") ? Number(text) : null
 }
