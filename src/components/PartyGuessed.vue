@@ -2,14 +2,14 @@
   import { computed } from "vue"
   import { PARTY_COLOURS } from "../lib/party.js"
 
-  const props = defineProps({ players: Array, you: String, shown: Boolean })
+  const props = defineProps({ players: Array, you: String, shown: Boolean, raised: Boolean })
 
   const present = computed(() => props.players.filter(player => !player.left))
   const count = computed(() => present.value.filter(player => player.guessed).length)
 </script>
 
 <template>
-  <div class="guessed panel" :class="{ shown: shown && present.length > 1 }" :aria-label="`${count} of ${present.length} guessed`">
+  <div class="guessed panel" :class="{ shown: shown && present.length > 1, raised }" :aria-label="`${count} of ${present.length} guessed`">
     <small class="label">Guessed {{ count }} / {{ present.length }}</small>
     <ul>
       <li v-for="player in present" :key="player.id" :class="{ done: player.guessed }" :style="{ '--party': PARTY_COLOURS[player.colour] }" :title="`${player.name}${player.guessed ? ' has guessed' : ' is still looking'}`">
@@ -25,7 +25,7 @@
   .guessed {
     position: fixed;
     left: 16px;
-    bottom: 64px;
+    bottom: 16px;
     z-index: 4;
     display: grid;
     gap: 6px;
@@ -35,6 +35,10 @@
     opacity: 0;
     visibility: hidden;
     transition: opacity 0.3s ease, visibility 0s linear 0.3s;
+  }
+
+  .guessed.raised {
+    bottom: 64px;
   }
 
   .guessed.shown {
@@ -108,9 +112,13 @@
 
   @media (hover: none), (max-width: 640px) {
     .guessed {
-      bottom: 120px;
+      bottom: 76px;
       width: auto;
       padding: 8px 10px;
+    }
+
+    .guessed.raised {
+      bottom: 120px;
     }
 
     .label, .name, .tick {
