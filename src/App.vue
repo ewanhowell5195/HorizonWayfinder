@@ -183,7 +183,7 @@ const finalResults = ref(null)
 const isMenu = computed(() => phase.value === "menu")
 const isRound = computed(() => phase.value === "round")
 const homeShown = computed(() => !booting.value && isMenu.value && !challenge.value && !setup.value && !choosing.value && !atlas.value && !dailyPage.value && !scoresPage.value && !privacyPage.value && !restoring.value && !resultsGate.value)
-const markShown = computed(() => !booting.value && (isMenu.value || isRound.value) && !restoring.value && !resuming.value && !viewing.value)
+const markShown = computed(() => !booting.value && !restoring.value && !resuming.value)
 const showsMap = computed(() => (phase.value === "result" || phase.value === "summary" || atlas.value || Boolean(resultsGate.value)) && !viewing.value)
 const devMode = ref(readStore("devMode") === "1")
 const foundRounds = computed(() => pool.value.filter(round => found.value.has(round.name)))
@@ -2295,7 +2295,7 @@ onBeforeUnmount(() => {
       <button v-else class="secondary" type="button" @click="leaveView">{{ atlas ? "Back to the map" : "Back to results" }}</button>
     </div>
   </Transition>
-  <MenuMark ref="menuMark" :home="homeShown" :class="{ shown: markShown, instant: firstLoad, stacked: isRound && phone, over: isRound, 'out-of-view': clearView }" :style="{ translate: homeShown && markPush ? `0 ${markPush}px` : null }" @mark="markClick" />
+  <MenuMark ref="menuMark" :home="homeShown" :class="{ shown: markShown, instant: firstLoad, stacked: isRound && phone, over: !isMenu || Boolean(viewing), bare: (phase === `result` || phase === `summary`) && !viewing, 'out-of-view': clearView }" :style="{ translate: homeShown && markPush ? `0 ${markPush}px` : null }" @mark="markClick" />
   <SlideBackdrop ref="backdrop" :active="((isMenu && !atlas && !resultsGate) || intro) && !restoring && !booting" :timer="isMenu && !atlas && !resultsGate && !restoring && !booting" :caption="!choosing" :dock="homeShown" />
   <AtlasScreen :visible="isMenu && atlas && !viewing" :ready="atlasReady" :found="foundRounds.length" :total="pool.length" :dev="devMode" :tab="mapTab" :list-tab="listTab" :rows="atlasRows" :picked="atlasPicked" :hovered="atlasHovered" :sort="atlasSort" @tab="setMapTab" @sort="setAtlasSort" @pick="pickAtlasRow" @hover="name => atlasHovered = name" />
   <ChallengeScreen :visible="isMenu && Boolean(challenge) && !booting && !restoring" :ready="canPlay" :rules="challenge?.seed.rules" :games="challenge?.seed.games" :rounds="challenge?.seed.rounds.length || 0" :time="challenge?.seed.time || 0" :score="challenge?.score" :error="seedError" @play="playChallenge" />
