@@ -1329,7 +1329,7 @@ async function restoreGame(saved, { smooth = false, instant = false } = {}) {
   }
   mapWaiting.value = false
   if (game.state === "result") {
-    await showResult(game.results[game.index], true)
+    await showResult(game.results[game.index], !instant)
   } else {
     await showSummary(false, !instant)
   }
@@ -2129,10 +2129,11 @@ onMounted(async () => {
   }
   firstSlide.then(() => backdrop.value.preload(3), error => console.warn(error))
   await backdrop.value.ready.catch(error => console.warn(error))
+  const instant = performance.getEntriesByType("navigation")[0]?.type === "reload"
   if (resumable) {
-    restoreGame(resumable)
+    restoreGame(resumable, { instant })
   } else if (resultsLink) {
-    openResults({ instant: performance.getEntriesByType("navigation")[0]?.type === "reload" })
+    openResults({ instant })
   }
   await firstSlide.catch(() => {})
   await wait(MAP_DELAY_MS)
