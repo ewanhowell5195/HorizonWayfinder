@@ -108,11 +108,12 @@ defineExpose({ insets })
   transform: translateX(-50%);
   transform-origin: 50% calc(var(--h) * 6 / 380);
   user-select: none;
-  transition: transform 0.7s cubic-bezier(0.65, 0, 0.35, 1), opacity 0.3s ease;
+  transition: transform 0.7s cubic-bezier(0.65, 0, 0.35, 1), opacity 0.3s ease, visibility 0.3s;
 }
 
 .reveal.reviewing .stage {
   opacity: 0;
+  visibility: hidden;
 }
 
 .reveal.docked .stage {
@@ -162,7 +163,7 @@ defineExpose({ insets })
 }
 
 .reveal.snapped .stage {
-  transition: opacity 0.3s ease;
+  transition: opacity 0.3s ease, visibility 0.3s;
 }
 
 .reveal.snapped.docked .actions {
