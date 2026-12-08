@@ -482,6 +482,10 @@ defineExpose({ room, skip })
   margin: 14px 0 12px;
 }
 
+.collapse-inner > .actions:first-child {
+  margin-top: 14px;
+}
+
 .share button {
   display: flex;
   align-items: center;
