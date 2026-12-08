@@ -17,7 +17,6 @@ const SOURCES = [
 ]
 const OUT = path.join(ROOT, "public", "photospheres")
 const INDEX = path.join(OUT, "photospheres.json")
-const REMOVED = path.join(HERE, "removed.json")
 const LATEST = path.join(HERE, "latest.json")
 const ENCODER = path.join(HERE, "encoder")
 const ENCODER_EXE = path.join(ENCODER, "target", "release", "encoder.exe")
@@ -99,10 +98,6 @@ async function readIndex() {
   return index
 }
 
-async function saveRemoved(removed) {
-  await fs.promises.writeFile(REMOVED, `${JSON.stringify(Array.from(removed).sort(), null, 2)}\n`)
-}
-
 async function save(index) {
   const games = Object.keys(index).sort().map(game => {
     const spheres = Object.keys(index[game]).sort().map(name => `    ${JSON.stringify(name)}: ${JSON.stringify(index[game][name])}`)
@@ -142,26 +137,6 @@ async function captures() {
   return found.sort((a, b) => a.file.localeCompare(b.file))
 }
 
-async function remove(names) {
-  if (!names.length) {
-    console.log("Give the names of the photospheres to remove, eg remove.bat 20261012-033746")
-    return
-  }
-  const index = await readIndex()
-  const removed = new Set(await readJson(REMOVED, []))
-  for (const name of names.map(name => path.basename(name).replace(/\.(avif|png|json)$/, ""))) {
-    const games = Object.keys(index).filter(game => index[game][name])
-    games.forEach(game => delete index[game][name])
-    const target = path.join(OUT, `${name}.avif`)
-    const had = await isFile(target)
-    await fs.promises.rm(target, { force: true })
-    removed.add(name)
-    console.log(`${name}: ${games.length || had ? "removed" : "not imported, but it will not be imported from now on"}`)
-  }
-  await save(index)
-  await saveRemoved(removed)
-}
-
 async function importAll() {
   await fs.promises.mkdir(INBOX, { recursive: true })
   await fs.promises.mkdir(OUT, { recursive: true })
@@ -175,7 +150,6 @@ async function importAll() {
       owners.set(name, game)
     }
   }
-  const removed = new Set(await readJson(REMOVED, []))
   const claimed = new Map()
   const jobs = []
   let imported = 0
@@ -191,20 +165,18 @@ async function importAll() {
       }
     }
     if (!source || !info.complete || !info.position) {
-      if (!removed.has(original)) {
-        console.log(`${original}: skipped, no image or an incomplete capture`)
-      }
+      console.log(`${original}: skipped, no image or an incomplete capture`)
       continue
     }
     const position = info.position.map(value => Math.round(value * 100) / 100)
     const stored = name => index[game]?.[name] && samePlace(reveal(name, index[game][name]), position)
     const queued = name => claimed.get(name)?.game === game && samePlace(claimed.get(name).position, position)
     let name = original
-    while (!removed.has(name) && !stored(name) && !queued(name) && (owners.has(name) || claimed.has(name))) {
+    while (!stored(name) && !queued(name) && (owners.has(name) || claimed.has(name))) {
       name = nextSecond(name)
     }
     const target = path.join(OUT, `${name}.avif`)
-    if (removed.has(name) || claimed.has(name) || stored(name) && await isFile(target)) {
+    if (claimed.has(name) || stored(name) && await isFile(target)) {
       continue
     }
     claimed.set(name, { game, position })
@@ -237,9 +209,4 @@ async function importAll() {
   console.log(`${imported} imported`)
 }
 
-const [command, ...args] = process.argv.slice(2)
-if (command === "remove") {
-  await remove(args)
-} else {
-  await importAll()
-}
+await importAll()
