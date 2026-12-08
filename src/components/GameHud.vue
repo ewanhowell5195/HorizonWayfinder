@@ -221,10 +221,10 @@ onBeforeUnmount(() => {
 
 .rush-name {
   position: absolute;
-  top: calc(50% + 38px);
+  top: calc(50% + 32px);
   left: 50%;
   translate: -50% 0;
-  font-size: 16px;
+  font-size: 18px;
   letter-spacing: 0.12em;
   white-space: nowrap;
   animation: alarm 0.5s ease-out 2;
