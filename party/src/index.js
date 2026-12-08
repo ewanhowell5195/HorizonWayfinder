@@ -25,6 +25,13 @@ function cleanEntry(entry) {
   return { guess: point(entry.guess), answer: point(entry.answer), metres: finite(entry.metres) ? entry.metres : null, miss: typeof entry.miss === "string" ? entry.miss.slice(0, 40) : null, score: entry.score, seconds: finite(entry.seconds) ? entry.seconds : null }
 }
 
+function cleanMapView(map) {
+  if (!map || ![map.x, map.y, map.distance, map.tilt, map.heading].every(finite)) {
+    return null
+  }
+  return { x: map.x, y: map.y, z: finite(map.z) ? map.z : null, distance: map.distance, tilt: map.tilt, heading: map.heading, threeD: Boolean(map.threeD) }
+}
+
 function cleanSettings(settings) {
   if (!settings || typeof settings.seed !== "string" || !/^[0-9a-z]{10,400}$/.test(settings.seed) || !Number.isInteger(settings.time) || settings.time <= 0 || !Number.isInteger(settings.count) || settings.count < 1 || settings.count > MAX_ROUNDS) {
     return null
@@ -160,7 +167,7 @@ export class Party extends DurableObject {
     if (!game || (this.room.phase !== "intro" && this.room.phase !== "round") || message.round !== game.index || !view || ![view.yaw, view.pitch, view.fov].every(finite)) {
       return
     }
-    const clean = { round: game.index, yaw: view.yaw, pitch: view.pitch, fov: view.fov }
+    const clean = { round: game.index, yaw: view.yaw, pitch: view.pitch, fov: view.fov, map: cleanMapView(view.map), open: Boolean(view.open), swap: Boolean(view.swap), guess: point(view.guess) }
     socket.serializeAttachment(Object.assign(socket.deserializeAttachment(), { view: clean }))
     const results = game.results[game.index]
     if (player.id in results) {

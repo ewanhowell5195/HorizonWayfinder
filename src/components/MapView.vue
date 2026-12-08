@@ -35,7 +35,9 @@ defineExpose({
   setBottomInset: pixels => map?.setBottomInset(pixels),
   setLocations: locations => map?.setLocations(locations),
   setReveal: (...args) => map?.setReveal(...args),
-  setHeat: (points, sites) => map?.setHeat(points, sites)
+  setHeat: (points, sites) => map?.setHeat(points, sites),
+  getView: () => map?.getView() || null,
+  follow: view => map?.follow(view)
 })
 </script>
 

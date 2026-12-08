@@ -911,6 +911,10 @@ a.mark[href]:hover {
   pointer-events: none;
 }
 
+.marker.guess.watching {
+  visibility: hidden;
+}
+
 .marker.guess img {
   position: absolute;
   left: -15px;

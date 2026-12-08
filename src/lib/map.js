@@ -375,6 +375,8 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
   let drawn = []
   let lastTile = null
   let flight = null
+  let follow = null
+  let ownView = null
   let zoomAnchor = null
   const viewSize = { width: canvas.clientWidth, height: canvas.clientHeight }
   const sizer = new ResizeObserver(([entry]) => Object.assign(viewSize, { width: entry.contentRect.width, height: entry.contentRect.height }))
@@ -1115,6 +1117,18 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       }
     }
     const ease = Math.min(1, dt * 8)
+    if (follow) {
+      camera.x = approach(camera.x, follow.x, ease, camera.distance * 1e-5)
+      camera.y = approach(camera.y, follow.y, ease, camera.distance * 1e-5)
+      camera.z = follow.z
+      camera.target = follow.distance
+      camera.tiltTarget = follow.tilt
+      camera.headingTarget = camera.heading + Math.atan2(Math.sin(follow.heading - camera.heading), Math.cos(follow.heading - camera.heading))
+      flight = null
+      zoomAnchor = null
+      velocity = { x: 0, y: 0 }
+      spin = { heading: 0, tilt: 0 }
+    }
     relief = approach(relief, threeD ? fullRelief : fullRelief / 2, ease, 1e-4)
     camera.tilt = approach(camera.tilt, camera.tiltTarget, ease, 1e-4)
     camera.heading = approach(camera.heading, camera.headingTarget, ease, 1e-4)
@@ -2476,6 +2490,31 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       return locate(x, y) || nearestPiece(x, y)
     },
     setMode,
+    getView() {
+      return { x: camera.x, y: camera.y, z: camera.z, distance: camera.target, tilt: camera.tiltTarget, heading: camera.headingTarget, threeD }
+    },
+    follow(view) {
+      if (view) {
+        ownView ??= { x: camera.x, y: camera.y, z: camera.z, distance: camera.target, tilt: camera.tiltTarget, heading: camera.headingTarget, threeD }
+        if (view.threeD !== threeD) {
+          setMode(view.threeD)
+        }
+        follow = { x: view.x, y: view.y, z: view.z, distance: view.distance, tilt: Math.min(Math.max(view.tilt, 0), MAX_TILT), heading: view.heading }
+        needsDraw = true
+        return
+      }
+      follow = null
+      if (!ownView) {
+        return
+      }
+      if (ownView.threeD !== threeD) {
+        setMode(ownView.threeD, true)
+      }
+      Object.assign(camera, { x: ownView.x, y: ownView.y, z: ownView.z, distance: ownView.distance, target: ownView.distance, tilt: ownView.tilt, tiltTarget: ownView.tilt, heading: ownView.heading, headingTarget: ownView.heading })
+      pivotSet = camera.z !== null
+      ownView = null
+      needsDraw = true
+    },
     addMarker(element, x, y) {
       markerLayer.append(element)
       const marker = { element, x, y }

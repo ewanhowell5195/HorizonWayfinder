@@ -135,6 +135,8 @@ const partyLocked = ref(false)
 const partyGame = ref(null)
 const partySeed = ref(null)
 const watching = ref(null)
+const watched = ref(null)
+const panelOpen = ref(false)
 const breakdown = ref([])
 const atlas = ref(false)
 const found = ref(new Set(readJson(FOUND) || []))
@@ -1272,33 +1274,71 @@ function storedScore(key) {
 
 function setHeading(value, view) {
   heading.value = value
-  if (view && game?.party && game.state === "round" && !partyLocked.value) {
-    shareView(view)
+  if (view && !watching.value) {
+    lastCamera = view
   }
 }
 
-let viewSent = 0
-let viewTimer = 0
-let viewOut = null
+let lastCamera = null
+let lastShared = ""
+let ownSwap = null
+let watchedPin = null
 
-function shareView(view) {
-  viewOut = { round: game.index, view: { yaw: view.yaw, pitch: view.pitch, fov: view.fov } }
-  if (viewTimer) {
+function shareView() {
+  if (!game?.party || game.state !== "round" || partyLocked.value || watching.value || !lastCamera) {
     return
   }
-  viewTimer = setTimeout(() => {
-    viewTimer = 0
-    viewSent = performance.now()
-    if (game?.party && game.state === "round" && !partyLocked.value && viewOut.round === game.index) {
-      sendParty(Object.assign({ type: "view" }, viewOut))
-    }
-  }, Math.max(VIEW_SEND_MS - (performance.now() - viewSent), 0))
+  const view = { yaw: lastCamera.yaw, pitch: lastCamera.pitch, fov: lastCamera.fov, map: minimap.value?.getView() || null, open: panelOpen.value, swap: swapped.value, guess: game.guess ? { x: game.guess.x, y: game.guess.y } : null }
+  const text = JSON.stringify([game.index, view])
+  if (text !== lastShared) {
+    lastShared = text
+    sendParty({ type: "view", round: game.index, view })
+  }
 }
 
 function watchPlayer(id) {
   const view = id && partyView(id)
+  if (id && !watching.value) {
+    ownSwap = swapped.value
+  }
   watching.value = id
-  sphere.value?.follow(id ? (view?.round === game?.index ? view : true) : null)
+  watchedPin?.remove()
+  watchedPin = null
+  if (id && view?.round === game?.index) {
+    showWatched(view)
+    return
+  }
+  watched.value = null
+  sphere.value?.follow(id ? true : null)
+  if (!id) {
+    minimap.value?.follow(null)
+    guessMarker?.element.classList.remove("watching")
+    if (ownSwap !== null && swapped.value !== ownSwap) {
+      toggleSwap()
+    }
+    ownSwap = null
+  }
+}
+
+function showWatched(view) {
+  watched.value = view
+  sphere.value?.follow(view)
+  if (view.map) {
+    minimap.value?.follow(view.map)
+  }
+  guessMarker?.element.classList.add("watching")
+  if (view.guess && watchedPin) {
+    watchedPin.move(view.guess.x, view.guess.y)
+  } else if (view.guess) {
+    const player = party.state?.players.find(entry => entry.id === watching.value)
+    watchedPin = minimap.value.addMarker(partyPin(PARTY_COLOURS[player?.colour ?? 0], player?.name || ""), view.guess.x, view.guess.y)
+  } else {
+    watchedPin?.remove()
+    watchedPin = null
+  }
+  if (view.swap !== swapped.value && !swapFading.value) {
+    toggleSwap()
+  }
 }
 
 function clearMarkers() {
@@ -1745,6 +1785,7 @@ function placeGuess(place) {
       pressed = false
     })
     guessMarker = minimap.value.addMarker(element, place.x, place.y)
+    guessMarker.element = element
   }
   hasGuess.value = true
   saveGame()
@@ -2586,9 +2627,10 @@ watch(swapView, swapped => minimap.value?.setBottomInset(swapped ? 0 : MINIMAP_T
 const stopParty = onParty(applyParty)
 const stopPartyView = onPartyView((id, view) => {
   if (id === watching.value && view.round === game?.index) {
-    sphere.value?.follow(view)
+    showWatched(view)
   }
 })
+const viewTicker = setInterval(shareView, VIEW_SEND_MS)
 
 watch(partyBoard, board => {
   if (board && narrow.value && game?.state === "result" && !scoreReveal) {
@@ -2727,7 +2769,7 @@ watch(previewGame, (value, old) => {
 onBeforeUnmount(() => {
   stopParty()
   stopPartyView()
-  clearTimeout(viewTimer)
+  clearInterval(viewTicker)
   clearInterval(clockTimer)
   window.removeEventListener("keydown", onKey)
   window.removeEventListener("pointerdown", skipPress, { capture: true })
@@ -2744,9 +2786,9 @@ onBeforeUnmount(() => {
   <Teleport to="#sphere-box" defer :disabled="!swapView">
     <PhotoSphere ref="sphere" :active="sphereActive" :boxed="swapView" :faded="swapFading" @heading="setHeading" @hold="value => holding = value" @frame="value => framed = value" />
   </Teleport>
-  <div id="map-full" class="map-full" :class="{ shown: swapView }"></div>
+  <div id="map-full" class="map-full" :class="{ shown: swapView }" :inert="Boolean(watching)"></div>
   <GameHud :time="timeLeft" :round="status.index" :count="status.count" :score="status.total" :heading="heading" :hidden="!isRound" :viewing="Boolean(viewing && !viewing.loading)" :clear="clearView" :mode="gameMode" :compass="gameRules.compass" :swapped="swapView" :faded="swapFading" />
-  <GuessPanel :hidden="!isRound" :held="clearView" :has-guess="hasGuess" :swapped="swapView" :waiting="partyWaiting" @guess="submitGuess" @swap="toggleSwap">
+  <GuessPanel :hidden="!isRound" :held="clearView" :has-guess="hasGuess" :swapped="swapView" :waiting="partyWaiting" :mirrored="Boolean(watching)" :open="Boolean(watched?.open)" @guess="submitGuess" @swap="toggleSwap" @open="value => panelOpen = value">
     <Teleport to="#map-full" defer :disabled="!swapView">
       <MapView ref="minimap" pickable pois scale modes :faded="swapFading" @pick="placeGuess" />
     </Teleport>

@@ -3,8 +3,8 @@ import { computed } from "vue"
 import { useMedia } from "../lib/media.js"
 import SwapText from "./SwapText.vue"
 
-const props = defineProps({ hidden: Boolean, held: Boolean, hasGuess: Boolean, swapped: Boolean, waiting: String })
-const emit = defineEmits(["guess", "swap"])
+const props = defineProps({ hidden: Boolean, held: Boolean, hasGuess: Boolean, swapped: Boolean, waiting: String, mirrored: Boolean, open: Boolean })
+const emit = defineEmits(["guess", "swap", "open"])
 const compact = useMedia("(hover: none), (max-width: 640px)")
 const swapTitle = computed(() => props.swapped ? "Swap back: photosphere full screen" : "Swap: map full screen")
 const guessLabel = computed(() => props.waiting || (props.hasGuess ? "Guess" : "Place your guess"))
@@ -14,7 +14,7 @@ function guess() {
 </script>
 
 <template>
-  <div class="guess halo" :class="{ hidden, swapped, 'out-of-view': held }">
+  <div class="guess halo" :class="{ hidden, swapped, mirrored, open: mirrored && open, 'out-of-view': held }" :inert="mirrored" @pointerenter="!compact && emit('open', true)" @pointerleave="emit('open', false)">
     <div class="map">
       <slot />
       <div id="sphere-box" class="sphere-box"></div>
@@ -56,7 +56,7 @@ function guess() {
   z-index: -1;
 }
 
-.guess:hover {
+.guess:not(.mirrored):hover, .guess.open {
   width: min(100vh * 1280 / 1440, calc(100vw - var(--edge) * 2), calc((100vh - var(--edge) * 2 - var(--gap) - var(--actions) + var(--tuck)) * var(--shape)));
   transition-delay: 0s;
 }
@@ -91,7 +91,7 @@ function guess() {
     linear-gradient(to top right, transparent 50%, var(--border) 50%, var(--border) calc(50% + 1px), transparent calc(50% + 1px)) right bottom / var(--tuck) var(--tuck) no-repeat;
 }
 
-.guess:hover .map {
+.guess:not(.mirrored):hover .map, .guess.open .map {
   opacity: 1;
   transition-delay: 0s;
 }
@@ -112,7 +112,7 @@ function guess() {
   filter: none;
 }
 
-.guess:hover .swap-toggle {
+.guess:not(.mirrored):hover .swap-toggle, .guess.open .swap-toggle {
   opacity: 1;
   pointer-events: auto;
   transition-delay: 0s;
@@ -140,12 +140,12 @@ function guess() {
   transition: opacity 0.15s ease 0.5s;
 }
 
-.guess:hover .map :deep(.map-scale), .guess:hover .map :deep(.map-elevation), .guess:hover .map :deep(.map-mode) {
+.guess:not(.mirrored):hover .map :deep(.map-scale), .guess.open .map :deep(.map-scale), .guess:not(.mirrored):hover .map :deep(.map-elevation), .guess.open .map :deep(.map-elevation), .guess:not(.mirrored):hover .map :deep(.map-mode), .guess.open .map :deep(.map-mode) {
   opacity: 1;
   transition-delay: 0s;
 }
 
-.guess:hover .map :deep(.map-mode) {
+.guess:not(.mirrored):hover .map :deep(.map-mode), .guess.open .map :deep(.map-mode) {
   pointer-events: auto;
 }
 
@@ -154,7 +154,7 @@ function guess() {
   transition: opacity 0.15s ease 0.5s;
 }
 
-.guess:hover .map :deep(.map-poi img) {
+.guess:not(.mirrored):hover .map :deep(.map-poi img), .guess.open .map :deep(.map-poi img) {
   opacity: 1;
   transition-delay: 0s;
 }
@@ -164,7 +164,7 @@ function guess() {
   transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1) 0.5s;
 }
 
-.guess:hover .map :deep(.marker.removable img) {
+.guess:not(.mirrored):hover .map :deep(.marker.removable img), .guess.open .map :deep(.marker.removable img) {
   transform: none;
   transition-delay: 0s;
 }
@@ -205,12 +205,12 @@ function guess() {
 }
 
 @media (hover: none), (max-width: 640px) {
-  .guess, .guess:hover {
+  .guess, .guess:not(.mirrored):hover, .guess.open {
     left: 16px;
     width: auto;
   }
 
-  .guess .map, .guess:hover .map {
+  .guess .map, .guess:not(.mirrored):hover .map, .guess.open .map {
     display: none;
   }
 }
