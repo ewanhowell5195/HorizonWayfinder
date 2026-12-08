@@ -38,8 +38,21 @@ function placeTimer() {
 }
 
 const showsCompass = computed(() => props.compass || props.viewing)
+const leftView = ref(false)
 
 watch(() => [props.compass, props.swapped], () => nextTick(placeTimer))
+
+watch(() => props.viewing, (viewing, was) => {
+  if (was && !viewing && props.hidden) {
+    leftView.value = true
+  }
+})
+
+watch(() => props.hidden, hidden => {
+  if (!hidden) {
+    leftView.value = false
+  }
+})
 
 onMounted(() => {
   observer = new ResizeObserver(measure)
@@ -56,7 +69,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="hud" :class="{ hidden: hidden && !viewing, 'compass-only': viewing, clear }">
+  <div class="hud" :class="{ hidden: hidden && !viewing, 'compass-only': viewing || leftView, clear }">
     <div ref="stats" class="stats">
       <img class="emblem" :src="emblem" alt="">
       <div class="stat"><span>Round</span><strong>{{ round }} / {{ count }}</strong></div>
