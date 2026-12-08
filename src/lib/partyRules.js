@@ -22,6 +22,40 @@ export function perfectScore(score) {
   return score >= MAX_POINTS
 }
 
+export function duelStep(players, before, scores, number) {
+  const [first, second] = players
+  const { heal, multiplier } = duelRound(number)
+  const leader = scores[first] > scores[second] ? first : scores[second] > scores[first] ? second : null
+  const gap = Math.abs(scores[first] - scores[second])
+  const health = Object.assign({}, before)
+  const changes = { [first]: 0, [second]: 0 }
+  let target = null
+  let change = 0
+  if (leader && heal) {
+    target = leader
+    change = Math.min(gap, DUEL_HEALTH - health[leader])
+    health[leader] += change
+  } else if (leader) {
+    target = leader === first ? second : first
+    change = -gap * multiplier
+    health[target] = Math.max(health[target] + change, 0)
+  }
+  if (target) {
+    changes[target] = change
+  }
+  players.filter(id => perfectScore(scores[id]) && health[id]).forEach(id => {
+    const bonus = Math.min(DUEL_PERFECT_HEAL, DUEL_HEALTH - health[id])
+    health[id] += bonus
+    changes[id] += bonus
+  })
+  return { scores, heal, multiplier, target, change, changes, health }
+}
+
+export function duelWinner(players, health) {
+  const [first, second] = players
+  return !health[first] || !health[second] ? health[first] ? first : second : null
+}
+
 export function cleanCode(text) {
   const code = String(text || "").trim().toUpperCase()
   return code.length === CODE_LENGTH && Array.from(code).every(letter => CODE_LETTERS.includes(letter)) ? code : null

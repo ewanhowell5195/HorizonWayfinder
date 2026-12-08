@@ -7,10 +7,21 @@
   const GRAPH_HEIGHT = 120
   const GRAPH_PAD = 6
 
-  const props = defineProps({ duel: Object, players: Array, results: Array, focused: Number })
+  const props = defineProps({ duel: Object, players: Array, results: Array, share: String, focused: Number })
   const emit = defineEmits(["view", "settled"])
 
   const root = ref(null)
+  const copied = ref(false)
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(props.share)
+      copied.value = true
+      setTimeout(() => copied.value = false, 1600)
+    } catch (error) {
+      console.warn(error)
+    }
+  }
 
   const fighters = computed(() => props.duel.players.map(id => props.players.find(player => player.id === id)).filter(Boolean).sort((a, b) => b.you - a.you))
   const winner = computed(() => fighters.value.find(player => player.id === props.duel.winner) || null)
@@ -83,6 +94,7 @@
         </button>
       </li>
     </ol>
+    <button v-if="share" class="share secondary" :class="{ copied }" type="button" :title="share" @click="copy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>{{ copied ? "Copied" : "Share results" }}</button>
     <div class="actions button-row bright">
       <slot />
     </div>
@@ -95,13 +107,17 @@
     z-index: 6;
     left: max(24px, 4vw);
     top: 50%;
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 10px;
     width: min(360px, calc(100vw - 32px));
     max-height: calc(100vh - 140px);
     padding: 18px;
-    overflow-y: auto;
     translate: 0 -50%;
+  }
+
+  .duel-results > * {
+    flex: none;
   }
 
   .eyebrow {
@@ -170,12 +186,52 @@
     border-radius: 50%;
   }
 
+  .duel-results > .rounds {
+    flex: 0 1 auto;
+    min-height: 96px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
   .rounds {
     display: grid;
+    align-content: start;
     gap: 4px;
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .share {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 10px;
+    font-size: 12px;
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    user-select: none;
+    transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  }
+
+  .share svg {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .share:hover, .share.copied {
+    color: var(--accent);
+    background: rgba(242, 165, 65, 0.12);
+    border-color: rgba(242, 165, 65, 0.6);
+    filter: none;
   }
 
   .rounds button {
@@ -253,7 +309,7 @@
   }
 
   .actions {
-    margin-top: 6px;
+    margin-top: 2px;
   }
 
   @media (max-width: 899px) {

@@ -157,10 +157,10 @@ export function decodeResults(code, answers) {
   }
 }
 
-export function resultsPath({ daily, seed, results, code, total, seconds }) {
+export function resultsPath({ daily, seed, results, code, total, seconds, duel }) {
   const base = `results?${daily ? dailyQuery(daily) : `seed=${seed}`}`
   if (results) {
-    return `${base}&r=${results}&s=${total}`
+    return `${base}&r=${results}&s=${total}${duel ? `&d=${duel.rounds}${duel.forfeit === null ? "" : `&f=${duel.forfeit}`}` : ""}`
   }
   return `${base}&g=${code}&s=${total}${Number.isFinite(seconds) ? `&t=${Math.round(seconds)}` : ""}`
 }

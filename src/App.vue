@@ -30,7 +30,7 @@ import DuelResults from "./components/DuelResults.vue"
 import SpectateBar from "./components/SpectateBar.vue"
 import PartyGuessed from "./components/PartyGuessed.vue"
 import { PARTY_COLOURS, createParty, joinParty, leaveParty, localTime, onParty, onPartyView, party, partyName, partyView, savedSeat, sendParty, setPartyAway, setPartyName } from "./lib/party.js"
-import { DUEL_HEAL_ROUND, DUEL_PERFECT_HEAL, DUEL_ROUNDS, cleanCode, duelRound } from "./lib/partyRules.js"
+import { DUEL_HEALTH, DUEL_HEAL_ROUND, DUEL_PERFECT_HEAL, DUEL_ROUNDS, cleanCode, duelRound, duelStep, duelWinner } from "./lib/partyRules.js"
 import { MAX_POINTS, ROUNDS, distanceLabel, formatDistance, points, readStore, shuffle, wait, writeStore } from "./lib/game.js"
 import { cauldronFor, loadCard } from "./lib/cauldrons.js"
 import { answerMarker, devMarker, partyPin, pin } from "./lib/markers.js"
@@ -291,7 +291,7 @@ const duelPlayers = computed(() => {
     return null
   }
   const players = party.state?.players || game?.partyPlayers || []
-  const you = party.state?.you || game?.partyYou
+  const you = party.state?.you || (game?.shared ? null : game?.partyYou)
   return state.players.map(id => {
     const player = players.find(entry => entry.id === id)
     return { id, you: id === you, name: player?.name || state.names[id], colour: PARTY_COLOURS[player?.colour ?? state.colours[id]], health: state.health[id] }
@@ -2060,7 +2060,7 @@ function partySeconds(finished, player) {
 }
 
 function sharedPlayers(finished) {
-  const players = finished.partyYou ? finished.partyPlayers || [] : []
+  const players = finished.partyYou ? (finished.partyPlayers || []).filter(player => !finished.duelState || finished.duelState.players.includes(player.id)) : []
   const you = players.find(player => player.id === finished.partyYou)
   const own = { name: you?.name, colour: you?.colour ?? 0, seconds: totalSeconds(finished), guesses: finished.results.map(entry => entry.guess) }
   const others = players.filter(player => player.id !== finished.partyYou).map(player => ({ name: player.name, colour: player.colour, seconds: partySeconds(finished, player), guesses: finished.results.map((_, n) => finished.partyRounds[n]?.[player.id]?.guess || null) }))
@@ -2075,7 +2075,23 @@ function roundAnswers(rounds) {
 }
 
 function resultsUrl(finished) {
-  return import.meta.env.BASE_URL + resultsPath({ daily: finished.daily, seed: finished.seed, results: encodeResults(sharedPlayers(finished), roundAnswers(finished.rounds)), total: finished.total })
+  const duel = finished.duel ? { rounds: finished.results.length, forfeit: finished.duelState?.forfeit ? sharedOrder(finished).indexOf(finished.duelState.forfeit) : null } : null
+  return import.meta.env.BASE_URL + resultsPath({ daily: finished.daily, seed: finished.seed, results: encodeResults(sharedPlayers(finished), roundAnswers(finished.rounds.slice(0, finished.results.length))), total: finished.total, duel })
+}
+
+function sharedOrder(finished) {
+  return [finished.partyYou].concat(finished.duelState.players.filter(id => id !== finished.partyYou))
+}
+
+function replayDuel(players, rounds) {
+  const duel = { players: players.map(player => player.id), names: Object.fromEntries(players.map(player => [player.id, player.name])), colours: Object.fromEntries(players.map(player => [player.id, player.colour])), health: Object.fromEntries(players.map(player => [player.id, DUEL_HEALTH])), rounds: [], winner: null, forfeit: null }
+  rounds.forEach((round, n) => {
+    const outcome = duelStep(duel.players, duel.health, Object.fromEntries(duel.players.map(id => [id, round[id]?.score || 0])), n + 1)
+    duel.health = outcome.health
+    duel.rounds.push(outcome)
+    duel.winner = duelWinner(duel.players, outcome.health)
+  })
+  return duel
 }
 
 let resultsToken = 0
@@ -2104,11 +2120,16 @@ async function resultsSnapshot() {
   if (seed.rounds.some(round => !byName.has(round.name))) {
     return null
   }
-  const rounds = seed.rounds.map(round => Object.assign({}, byName.get(round.name), { view: round.view }))
+  const duelled = params.has("d") ? Number(params.get("d")) : null
+  if (duelled !== null && !(Number.isInteger(duelled) && duelled >= 1 && duelled <= DUEL_ROUNDS)) {
+    return null
+  }
+  const base = seed.rounds.map(round => Object.assign({}, byName.get(round.name), { view: round.view }))
+  const rounds = duelled ? cycleRounds(base, duelled, seed.code).slice(0, duelled) : base
   await loadMaps()
   const rules = fullRules(seed.rules)
   const players = legacy ? [{ seconds: decodeSeconds(params.get("t")), guesses: legacy }] : decodeResults(params.get("r"), roundAnswers(rounds))
-  if (!players) {
+  if (!players || (duelled && players.length !== 2)) {
     return null
   }
   const results = rounds.map((round, n) => scoreGuess(round, players[0].guesses[n], rules).entry)
@@ -2116,6 +2137,13 @@ async function resultsSnapshot() {
   const played = Boolean(day && dailyResults.value[day]) || rounds.every(round => found.value.has(round.name))
   const own = day ? dailyResults.value[day]?.g === guessCode(results) : played
   const revealed = readJson(REVEALED_GAMES) || []
+  const partyRounds = rounds.map((round, n) => Object.fromEntries(party.map(player => [player.id, scoreGuess(round, player.guesses[n], rules).entry])))
+  const duelState = duelled ? replayDuel(party, partyRounds) : null
+  const forfeit = duelState && params.has("f") ? party[Number(params.get("f"))] : null
+  if (forfeit && !duelState.winner) {
+    duelState.forfeit = forfeit.id
+    duelState.winner = duelState.players.find(id => id !== forfeit.id)
+  }
   return {
     gated: !played && !revealed.includes(revealKey(day, seed.code)),
     id: Math.random().toString(36).slice(2, 8),
@@ -2135,7 +2163,9 @@ async function resultsSnapshot() {
     shared: !own,
     partyYou: party.length ? party[0].id : null,
     partyPlayers: party.map(({ id, name, colour, connected, seconds }) => ({ id, name, colour, connected, seconds })),
-    partyRounds: rounds.map((round, n) => Object.fromEntries(party.map(player => [player.id, scoreGuess(round, player.guesses[n], rules).entry]))),
+    partyRounds,
+    duel: Boolean(duelState),
+    duelState,
     rounds: rounds.map(({ name, game: which, x, y, z, view }) => ({ name, game: which, x, y, z, view }))
   }
 }
@@ -2440,7 +2470,7 @@ async function showSummary(record = true, animate = true) {
   if (!game.duel) {
     replaceScreen("results", resultsUrl(game))
   }
-  summary.value.share = game.duel ? null : { results: location.origin + resultsUrl(game), challenge: game.daily ? `${location.origin}${import.meta.env.BASE_URL}${dailyPath(game.daily, game.total)}` : seedLink(game.seed, game.total) }
+  summary.value.share = game.duel ? { results: location.origin + resultsUrl(game) } : { results: location.origin + resultsUrl(game), challenge: game.daily ? `${location.origin}${import.meta.env.BASE_URL}${dailyPath(game.daily, game.total)}` : seedLink(game.seed, game.total) }
   if (game.daily) {
     const result = dailyResults.value[game.daily]
     const state = game.shared ? "shared" : game.dailyScored ? "working" : result?.score === game.total ? "scored" : "replay"
@@ -2990,8 +3020,12 @@ onBeforeUnmount(() => {
   </Transition>
   <ResultsGate v-if="resultsGate" @show="showSharedResults" @play="playSharedFirst" />
   <Transition name="card">
-    <DuelResults v-if="phase === `summary` && summary && !viewing && duelGame && duelView && duelPlayers" ref="finalResults" :class="{ held: mapWaiting }" :duel="duelView" :players="duelPlayers" :results="summary.board?.game.results" :focused="focusedRound" @settled="summary.settled = true" @view="index => { summary.animate = false; focusRound(index) }">
-      <button type="button" :disabled="Boolean(party.state) && !isPartyHost && party.state.phase !== 'lobby'" @click="backToParty">{{ party.state && !isPartyHost && party.state.phase !== "lobby" ? "Waiting for the host" : "Back to party" }}</button>
+    <DuelResults v-if="phase === `summary` && summary && !viewing && duelGame && duelView && duelPlayers" ref="finalResults" :class="{ held: mapWaiting }" :duel="duelView" :players="duelPlayers" :results="summary.board?.game.results" :share="summary.share?.results" :focused="focusedRound" @settled="summary.settled = true" @view="index => { summary.animate = false; focusRound(index) }">
+      <button v-if="partyGame" type="button" :disabled="Boolean(party.state) && !isPartyHost && party.state.phase !== 'lobby'" @click="backToParty">{{ party.state && !isPartyHost && party.state.phase !== "lobby" ? "Waiting for the host" : "Back to party" }}</button>
+      <template v-else>
+        <button class="secondary" type="button" @click="goTo('home')">Menu</button>
+        <button type="button" @click="newGame">New game</button>
+      </template>
     </DuelResults>
     <FinalResults v-else-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summaryShown.results" :total="summaryShown.total" :time="summaryShown.time" :max="summary.max" :mode="gameMode" :share="summaryShown.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summaryShown.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults">
       <button type="button" :disabled="Boolean(party.state) && !isPartyHost && party.state.phase !== 'lobby'" @click="backToParty">{{ party.state && !isPartyHost && party.state.phase !== "lobby" ? "Waiting for the host" : "Back to party" }}</button>
