@@ -13,6 +13,7 @@ const emit = defineEmits(["back", "name", "create", "join", "leave", "ready", "s
 
 const nameText = ref(props.name || "")
 const codeText = ref(props.prefill || "")
+const invite = ref(cleanCode(props.prefill))
 const copied = ref(false)
 const now = ref(Date.now())
 let ticker = 0
@@ -29,7 +30,10 @@ const present = computed(() => props.state ? props.state.players.filter(player =
 const waitingOn = computed(() => present.value.filter(player => player.id !== props.state.host && !player.ready).length)
 
 watch(() => props.name, value => nameText.value = value || "")
-watch(() => props.prefill, value => codeText.value = value || codeText.value)
+watch(() => props.prefill, value => {
+  codeText.value = value || codeText.value
+  invite.value = cleanCode(value)
+})
 watch(() => Boolean(props.state?.countdown), running => {
   clearInterval(ticker)
   if (running) {
@@ -46,6 +50,13 @@ function join() {
   if (joinCode.value) {
     saveName()
     emit("join", joinCode.value)
+  }
+}
+
+function joinInvite() {
+  if (nameText.value.trim()) {
+    saveName()
+    emit("join", invite.value)
   }
 }
 
@@ -87,8 +98,25 @@ onBeforeUnmount(() => {
 <template>
   <MenuScreen :visible="visible" :back="back" @back="emit('back')">
     <p class="eyebrow rise" style="--i: 1">Play together</p>
-    <h1 class="screen-title rise" style="--i: 2"><span>Party</span><span v-if="code" class="outline">Lobby</span></h1>
-    <template v-if="!state">
+    <h1 class="screen-title rise" style="--i: 2"><span>Party</span><span v-if="state || invite" class="outline">{{ state ? "Lobby" : "Invite" }}</span></h1>
+    <template v-if="!state && invite">
+      <p class="lede rise" style="--i: 3">You've been invited to party <strong class="invited">{{ invite }}</strong>. Up to {{ MAX_PLAYERS }} players on the same photospheres at the same time.</p>
+      <div class="group rise" style="--i: 4">
+        <small class="label">Your name</small>
+        <div class="field">
+          <input v-model="nameText" type="text" :maxlength="NAME_LENGTH" spellcheck="false" autocomplete="nickname" placeholder="Pick a name" aria-label="Your name" @change="saveName" @keydown.enter="joinInvite">
+        </div>
+      </div>
+      <div class="rise" style="--i: 5">
+        <button class="action" type="button" :disabled="!ready || !nameText.trim() || connecting" @click="joinInvite">Join party<ArrowIcon /></button>
+      </div>
+      <p v-if="connecting" class="note rise" style="--i: 6">Connecting</p>
+      <p v-if="errorText" class="error rise" style="--i: 6">{{ errorText }}</p>
+      <div class="rise" style="--i: 7">
+        <button class="leave other" type="button" @click="invite = ''">Create or join a different party</button>
+      </div>
+    </template>
+    <template v-else-if="!state">
       <p class="lede rise" style="--i: 3">Up to {{ MAX_PLAYERS }} players on the same photospheres at the same time.</p>
       <div class="group rise" style="--i: 4">
         <small class="label">Your name</small>
@@ -374,6 +402,15 @@ onBeforeUnmount(() => {
   border: none;
   cursor: pointer;
   user-select: none;
+}
+
+.invited {
+  color: var(--accent);
+  letter-spacing: 0.15em;
+}
+
+.leave.other {
+  margin: 22px 0 0;
 }
 
 .leave:hover {
