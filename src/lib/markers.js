@@ -9,6 +9,16 @@ export function pin() {
   return element
 }
 
+export function partyPin(colour, name) {
+  const element = document.createElement("div")
+  element.className = "marker party-pin"
+  element.style.setProperty("--party", colour)
+  element.title = name
+  element.innerHTML = `<span class="dot"></span><span class="tag"></span>`
+  element.lastChild.textContent = name
+  return element
+}
+
 export function answerMarker(round) {
   const element = document.createElement("div")
   element.className = "marker answer"

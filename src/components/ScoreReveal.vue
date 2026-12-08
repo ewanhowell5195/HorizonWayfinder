@@ -15,7 +15,7 @@ const FIT_MARGIN = 40
 const CARD_MS = 61 * 33
 const HOLD_EARLY_MS = 60
 
-const props = defineProps({ card: String, score: Number, distance: String, miss: Boolean, lastRound: Boolean, docked: Boolean, animate: Boolean, snapped: Boolean, viewing: Boolean, refocus: Boolean })
+const props = defineProps({ card: String, score: Number, distance: String, miss: Boolean, lastRound: Boolean, docked: Boolean, animate: Boolean, snapped: Boolean, viewing: Boolean, refocus: Boolean, party: Boolean })
 const emit = defineEmits(["next", "view", "back", "refocus"])
 const src = ref(null)
 const root = ref(null)
@@ -83,7 +83,7 @@ defineExpose({ insets })
     <div class="actions button-row bright halo">
       <button v-if="viewing && refocus" class="secondary" type="button" @click="emit('refocus')">Refocus view</button>
       <button class="secondary" type="button" @click="emit(viewing ? 'back' : 'view')"><SwapText :text="viewing ? 'View map' : 'View photosphere'" /></button>
-      <button type="button" @click="emit('next')"><SwapText :text="lastRound ? 'See results' : 'Next round'" /></button>
+      <button v-if="!party || lastRound" type="button" @click="emit('next')"><SwapText :text="lastRound ? 'See results' : 'Next round'" /></button>
     </div>
   </div>
 </template>

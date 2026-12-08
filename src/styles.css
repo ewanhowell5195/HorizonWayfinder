@@ -885,6 +885,32 @@ a.mark[href]:hover {
   top: 0;
 }
 
+.marker.party-pin .dot {
+  position: absolute;
+  left: -9px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  background: var(--party);
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.95), 0 2px 5px rgba(0, 0, 0, 0.85);
+}
+
+.marker.party-pin .tag {
+  position: absolute;
+  left: 14px;
+  top: -10px;
+  padding: 1px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: #111;
+  background: var(--party);
+  user-select: none;
+  pointer-events: none;
+}
+
 .marker.guess img {
   position: absolute;
   left: -15px;

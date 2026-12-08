@@ -2,17 +2,17 @@
 import { computed } from "vue"
 import { TIME_LIMITS, timeLabel } from "../lib/rules.js"
 
-const props = defineProps({ seconds: Number })
+const props = defineProps({ seconds: Number, limits: { type: Array, default: TIME_LIMITS } })
 const emit = defineEmits(["change"])
 
-const index = computed(() => Math.max(TIME_LIMITS.indexOf(props.seconds || 0), 0))
-const fill = computed(() => `${index.value / (TIME_LIMITS.length - 1) * 100}%`)
+const index = computed(() => Math.max(props.limits.indexOf(props.seconds || 0), 0))
+const fill = computed(() => `${index.value / (props.limits.length - 1) * 100}%`)
 const label = computed(() => timeLabel(props.seconds))
 </script>
 
 <template>
   <div class="time">
-    <input type="range" min="0" :max="TIME_LIMITS.length - 1" step="1" :value="index" :style="{ '--fill': fill }" :aria-valuetext="label" aria-label="Time per round" @input="event => emit('change', TIME_LIMITS[Number(event.target.value)])">
+    <input type="range" min="0" :max="limits.length - 1" step="1" :value="index" :style="{ '--fill': fill }" :aria-valuetext="label" aria-label="Time per round" @input="event => emit('change', limits[Number(event.target.value)])">
     <strong class="caps" :class="{ off: !seconds }">{{ label }}</strong>
   </div>
 </template>

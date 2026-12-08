@@ -55,6 +55,14 @@ export const GAME_NAMES = { both: "Both games", hzd: "Zero Dawn", hfw: "Forbidde
 
 export const TIME_LIMITS = [10, 20, 30, 45, 60, 90, 120, 180, 300, 0]
 
+export const PARTY_LIMITS = TIME_LIMITS.filter(Boolean)
+
+export const DEFAULT_MODE = "normal"
+
+export const DEFAULT_TIME = 180
+
+export const DEFAULT_PARTY_TIME = 60
+
 export function timeLabel(seconds) {
   if (!seconds) {
     return "Unlimited"

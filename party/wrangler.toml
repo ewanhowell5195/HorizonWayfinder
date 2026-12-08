@@ -1,0 +1,13 @@
+name = "horizon-wayfinder-mp"
+main = "src/index.js"
+compatibility_date = "2026-07-15"
+workers_dev = false
+routes = [{ pattern = "mp.horizonwayfind.ing", custom_domain = true }]
+
+[[durable_objects.bindings]]
+name = "PARTY"
+class_name = "Party"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Party"]

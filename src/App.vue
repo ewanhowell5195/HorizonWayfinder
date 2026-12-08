@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch, watchEffect } from "vue"
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, toRaw, watch, watchEffect } from "vue"
 import AtlasScreen from "./components/AtlasScreen.vue"
 import LoadingEmblem from "./components/LoadingEmblem.vue"
 import ChallengeScreen from "./components/ChallengeScreen.vue"
@@ -22,12 +22,17 @@ import PrivacyScreen from "./components/PrivacyScreen.vue"
 import CustomiseScreen from "./components/CustomiseScreen.vue"
 import FinalResults from "./components/FinalResults.vue"
 import ResultsGate from "./components/ResultsGate.vue"
+import PartyScreen from "./components/PartyScreen.vue"
+import PlayScreen from "./components/PlayScreen.vue"
+import PartyBoard from "./components/PartyBoard.vue"
+import { PARTY_COLOURS, createParty, joinParty, leaveParty, localTime, onParty, party, partyName, savedSeat, sendParty, setPartyAway, setPartyName } from "./lib/party.js"
+import { cleanCode } from "./lib/partyRules.js"
 import { MAX_POINTS, ROUNDS, distanceLabel, formatDistance, points, readStore, shuffle, wait, writeStore } from "./lib/game.js"
 import { cauldronFor, loadCard } from "./lib/cauldrons.js"
-import { answerMarker, devMarker, pin } from "./lib/markers.js"
+import { answerMarker, devMarker, partyPin, pin } from "./lib/markers.js"
 import { pointLocation } from "./lib/locations.js"
 import { decodePosition } from "./lib/position.js"
-import { LOCATIONS, MODE_NAMES, MODE_RULES, TIME_LIMITS, TRIBES, fullRules, gamesOf, modeOf, offTribes, SHARED_TRIBES, tribeOn, tribeOrder, tribeRules, tribesOf, wholeGames, withGames } from "./lib/rules.js"
+import { DEFAULT_MODE, DEFAULT_PARTY_TIME, DEFAULT_TIME, GAME_NAMES, LOCATIONS, MODE_NAMES, MODE_RULES, PARTY_LIMITS, RULES, TIME_LIMITS, TRIBES, timeLabel, fullRules, gamesOf, modeOf, offTribes, SHARED_TRIBES, tribeOn, tribeOrder, tribeRules, tribesOf, wholeGames, withGames } from "./lib/rules.js"
 import { loadGuesses, loadScores, recordGuess, scoreColour } from "./lib/stats.js"
 import { landBoxes, loadTribes, tribeAt } from "./lib/tribes.js"
 import { decodeScore, decodeSeed, encodeSeed, seededRandom, seedLink } from "./lib/seed.js"
@@ -43,7 +48,10 @@ const QUIET_MS = 700
 const MAP_DELAY_MS = 1200
 const SWAP_FADE_MS = 200
 const SPHERE_COUNTS = __SPHERE_COUNTS__
-const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", setup: "setup", customise: "setup", challenge: "challenge", game: "game", atlas: "map", daily: "daily", results: "results", privacy: "privacy" }
+const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", setup: "setup", customise: "setup", challenge: "challenge", game: "game", atlas: "map", daily: "daily", results: "results", privacy: "privacy", party: "party", modes: "play" }
+const PARTY_TIME = "partyTime"
+// the PartyBoard width plus its margin
+const PARTY_BOARD_ROOM = 360
 const FOUND = "found"
 const MAP_TAB = "atlasTab"
 const DAILY_RESULTS = "dailyResults"
@@ -95,10 +103,10 @@ const ZOOM_TIP = "Scroll or pinch to zoom in on far off details."
 const LOCKED_TIP = "The view is locked. Everything you get is already in frame."
 
 const phase = ref("menu")
-const mode = ref(["easy", "hard", "custom"].includes(readStore("mode")) ? readStore("mode") : "normal")
+const mode = ref(["easy", "hard", "custom"].includes(readStore("mode")) ? readStore("mode") : DEFAULT_MODE)
 const customRules = ref(fullRules(readJson("customRules")))
 const tribeFilter = ref(readStore("tribeFilter") === "true")
-const timeLimit = ref(readStore("timeLimit") !== null && TIME_LIMITS.includes(Number(readStore("timeLimit"))) ? Number(readStore("timeLimit")) : 180)
+const timeLimit = ref(readStore("timeLimit") !== null && TIME_LIMITS.includes(Number(readStore("timeLimit"))) ? Number(readStore("timeLimit")) : DEFAULT_TIME)
 const timeLeft = ref(null)
 const games = ref("both")
 const intro = ref(false)
@@ -111,6 +119,15 @@ const pickingAreas = ref(false)
 const dailyPage = ref(false)
 const scoresPage = ref(false)
 const privacyPage = ref(false)
+const partyPage = ref(false)
+const modesPage = ref(false)
+const partySetup = ref(false)
+const partyPrefill = ref("")
+const playerName = ref(partyName())
+const partyTime = ref(TIME_LIMITS.includes(Number(readStore(PARTY_TIME))) && Number(readStore(PARTY_TIME)) ? Number(readStore(PARTY_TIME)) : DEFAULT_PARTY_TIME)
+const partyLocked = ref(false)
+const partyGame = ref(null)
+const partySeed = ref(null)
 const breakdown = ref([])
 const atlas = ref(false)
 const found = ref(new Set(readJson(FOUND) || []))
@@ -182,7 +199,7 @@ const finalResults = ref(null)
 
 const isMenu = computed(() => phase.value === "menu")
 const isRound = computed(() => phase.value === "round")
-const homeShown = computed(() => !booting.value && isMenu.value && !challenge.value && !setup.value && !choosing.value && !atlas.value && !dailyPage.value && !scoresPage.value && !privacyPage.value && !restoring.value && !resultsGate.value)
+const homeShown = computed(() => !booting.value && isMenu.value && !challenge.value && !setup.value && !choosing.value && !atlas.value && !dailyPage.value && !scoresPage.value && !privacyPage.value && !partyPage.value && !modesPage.value && !restoring.value && !resultsGate.value)
 const markShown = computed(() => !booting.value && !restoring.value && !resuming.value)
 const showsMap = computed(() => (phase.value === "result" || phase.value === "summary" || atlas.value || Boolean(resultsGate.value)) && !viewing.value)
 const devMode = ref(readStore("devMode") === "1")
@@ -230,6 +247,24 @@ refreshScores()
 const gameRules = ref(MODE_RULES.normal)
 const gameTime = ref(0)
 const gameMode = computed(() => modeOf(gameRules.value))
+const isPartyHost = computed(() => Boolean(party.state && party.state.host === party.state.you))
+const partyWaiting = computed(() => {
+  if (!partyLocked.value) {
+    return ""
+  }
+  const left = party.state?.phase === "round" ? party.state.players.filter(player => !player.left && !player.guessed).length : 0
+  return left ? `Waiting for ${left} ${left === 1 ? "player" : "players"}` : "Waiting"
+})
+const partyHere = computed(() => {
+  if (!party.state) {
+    return false
+  }
+  if (partyPage.value) {
+    return true
+  }
+  return !isMenu.value && partyGame.value === party.code && (!party.state.game || partySeed.value === party.state.game.seed)
+})
+const partyLastRound = computed(() => Boolean(party.state?.game && party.state.game.index + 1 >= party.state.game.count))
 
 let game = null
 let world = null
@@ -246,6 +281,8 @@ let viewToken = 0
 let paused = null
 let introRunning = false
 let beginRound = null
+let partyGo = null
+let partyStarting = null
 let skipCountdown = null
 let swallowClick = false
 let clock = null
@@ -299,10 +336,19 @@ function screenUrl(screen) {
 
 function screenFromPath() {
   const path = location.pathname.slice(import.meta.env.BASE_URL.length).replace(/\/$/, "")
-  return /^daily\/(?:hard\/)?\d+$/.test(path) ? "daily" : Object.keys(SCREEN_PATHS).find(screen => SCREEN_PATHS[screen] === path) || "home"
+  return /^daily\/(?:hard\/)?\d+$/.test(path) ? "daily" : /^party\/[a-z]+$/i.test(path) ? "party" : Object.keys(SCREEN_PATHS).find(screen => SCREEN_PATHS[screen] === path) || "home"
+}
+
+function partyFromPath() {
+  return cleanCode(/^party\/([a-z]+)$/i.exec(location.pathname.slice(import.meta.env.BASE_URL.length).replace(/\/$/, ""))?.[1])
+}
+
+function partyUrl(code) {
+  return `${screenUrl("party")}/${code}`
 }
 
 function goGames() {
+  partySetup.value = false
   setGames("both")
   enter("games")
   show("games")
@@ -742,8 +788,12 @@ function goBack() {
     goTo("setup")
   } else if (setup.value) {
     goTo(phone.value && games.value === "custom" ? "areas" : "games")
+  } else if (pickingAreas.value) {
+    goTo("games")
+  } else if (choosing.value && partySetup.value) {
+    goParty()
   } else {
-    goTo(pickingAreas.value ? "games" : "home")
+    goTo(choosing.value ? "modes" : "home")
   }
 }
 
@@ -810,7 +860,234 @@ function show(screen) {
   dailyFocus.value = screen === "daily" ? dailyFromPath() : null
   scoresPage.value = screen === "scores"
   privacyPage.value = screen === "privacy"
+  partyPage.value = screen === "party"
+  modesPage.value = screen === "modes"
   atlas.value = screen === "atlas"
+  if (screen === "party") {
+    showParty()
+  }
+}
+
+function showParty() {
+  const code = partyFromPath()
+  partyPrefill.value = code || ""
+  if (code && code !== party.code && savedSeat(code)) {
+    joinParty(code)
+  } else if (!code && party.code) {
+    replaceScreen("party", partyUrl(party.code))
+  }
+}
+
+function goParty() {
+  enter("party", party.code ? partyUrl(party.code) : screenUrl("party"))
+  show("party")
+}
+
+function namePlayer(name) {
+  playerName.value = setPartyName(name)
+}
+
+function startParty() {
+  party.error = null
+  createParty()
+}
+
+function enterParty(code) {
+  party.error = null
+  joinParty(code)
+}
+
+function quitParty() {
+  leaveParty()
+  dropParty()
+  replaceScreen("party")
+  partyPrefill.value = ""
+}
+
+function customiseParty() {
+  partySetup.value = true
+  goTo("games")
+}
+
+function finishSetup() {
+  if (partySetup.value) {
+    goParty()
+  } else {
+    newGame()
+  }
+}
+
+function setPartyTime(value) {
+  partyTime.value = value
+  writeStore(PARTY_TIME, String(value))
+}
+
+function resumePartyGame() {
+  const state = toRaw(party.state)
+  if (!state?.game) {
+    return
+  }
+  if (game?.party === state.code && game.seed === state.game.seed) {
+    enter("game", gameUrl(game))
+    show("game")
+    applyParty(state)
+  } else {
+    startPartyGame(state)
+  }
+}
+
+function backToParty() {
+  if (isPartyHost.value && party.state?.phase !== "lobby") {
+    sendParty({ type: "lobby" })
+  }
+  goParty()
+}
+
+function partyOthers(index) {
+  if (!game?.party && !game?.partyYou) {
+    return []
+  }
+  return (game.partyPlayers || []).filter(player => player.id !== game.partyYou).map(player => ({ player, entry: game.partyRounds[index]?.[player.id] || null }))
+}
+
+function partyRoom() {
+  return partyGame.value && !narrow.value ? { right: PARTY_BOARD_ROOM } : {}
+}
+
+function partyStart(current) {
+  const state = toRaw(party.state)
+  if (state?.game && state.game.seed === current.seed && state.game.index === current.index && (state.phase === "round" || state.phase === "result")) {
+    return Promise.resolve(state.game.startedAt)
+  }
+  return new Promise(resolve => partyGo = startedAt => {
+    partyGo = null
+    resolve(startedAt)
+  })
+}
+
+function partyResults(state, count, rounds = game.rounds, rules = game.rules) {
+  return state.game.results.slice(0, count).map((entries, n) => entries[state.you] || scoreGuess(rounds[n], null, rules).entry)
+}
+
+async function startPartyGame(state) {
+  const seed = decodeSeed(state.game.seed)
+  if (!seed) {
+    return
+  }
+  partyStarting = state.game.seed
+  partySeed.value = state.game.seed
+  await poolLoading
+  if (!pool.value.length) {
+    await loadPool()
+  }
+  partyStarting = null
+  const fresh = toRaw(party.state)
+  const byName = new Map(pool.value.map(round => [round.name, round]))
+  if (!fresh?.game || fresh.game.seed !== state.game.seed || fresh.phase === "lobby" || seed.rounds.some(round => !byName.has(round.name))) {
+    partySeed.value = game?.party ? game.seed : null
+    return
+  }
+  const rounds = seed.rounds.map(round => Object.assign({}, byName.get(round.name), { view: round.view }))
+  const index = fresh.game.index
+  const results = partyResults(fresh, index, rounds, fullRules(seed.rules))
+  begin(rounds, seed.rules, seed.time, { party: fresh.code, seed: fresh.game.seed, index, results })
+  applyParty(fresh)
+}
+
+function rebuildParty(state) {
+  closeView()
+  stopClock()
+  game.results = partyResults(state, state.game.index)
+  game.total = game.results.reduce((sum, entry) => sum + entry.score, 0)
+  game.partyRounds = state.game.results.slice()
+  game.index = state.game.index
+  game.state = "round"
+  game.guess = null
+  game.pending = null
+  game.started = null
+  partyLocked.value = false
+  saveGame()
+  preload(game.index)
+  startRound()
+}
+
+function finishPartyRound(state) {
+  const round = game.rounds[game.index]
+  const entries = state.game.results[game.index] || {}
+  game.partyRounds = state.game.results.slice()
+  const mine = entries[state.you] || game.pending || scoreGuess(round, null, game.rules).entry
+  game.pending = null
+  partyLocked.value = false
+  finishRound(round, Object.assign({}, mine))
+}
+
+function applyParty(state) {
+  const current = state.game
+  if (game?.party === state.code) {
+    game.partyPlayers = state.players.slice()
+  }
+  if (!current || state.phase === "lobby") {
+    return
+  }
+  const mine = game?.party === state.code && game.seed === current.seed
+  if (!mine) {
+    if (!party.away && state.phase !== "result" && partyStarting !== current.seed) {
+      startPartyGame(state)
+    }
+    return
+  }
+  if (game.state === "summary") {
+    return
+  }
+  if (game.index < current.index) {
+    if (game.state === "result" && game.index + 1 === current.index) {
+      next()
+    } else {
+      rebuildParty(state)
+    }
+    return
+  }
+  if (game.index > current.index || game.state !== "round") {
+    return
+  }
+  const you = state.players.find(player => player.id === state.you)
+  if (state.phase === "intro" && game.loaded && !you?.loaded) {
+    sendParty({ type: "loaded", round: game.index })
+  }
+  if (state.phase === "round" || state.phase === "result") {
+    partyGo?.(current.startedAt)
+  }
+  if (state.phase === "round" && game.pending && !you?.guessed) {
+    sendParty({ type: "guess", round: game.index, entry: game.pending })
+  }
+  if (state.phase === "result") {
+    finishPartyRound(state)
+  }
+}
+
+function sendPartySettings() {
+  if (!isPartyHost.value || party.state?.phase !== "lobby" || party.state.countdown || !choices.value.length) {
+    return
+  }
+  const picked = pickRounds(choices.value).map(round => Object.assign({}, round, { view: viewCode(pickView(viewRanges[round.name], Math.random)) }))
+  const modeName = modeOf(rules.value)
+  sendParty({ type: "settings", settings: { seed: encodeSeed({ rules: rules.value, rounds: picked, time: partyTime.value }), time: partyTime.value, count: picked.length, mode: modeName, games: chosenGames.value, label: `${GAME_NAMES[chosenGames.value]}, ${MODE_NAMES[modeName]}` } })
+}
+
+function dropParty() {
+  partyGame.value = null
+  partySeed.value = null
+  if (!game?.party) {
+    return
+  }
+  game.party = null
+  partyGo?.(null)
+  if (game.state === "round" && game.pending) {
+    const entry = game.pending
+    game.pending = null
+    partyLocked.value = false
+    finishRound(game.rounds[game.index], entry)
+  }
 }
 
 function onHistory() {
@@ -907,6 +1184,12 @@ function overallScores() {
 function setMode(value) {
   mode.value = value
   writeStore("mode", value)
+  refreshScores()
+}
+
+function resetRules() {
+  customRules.value = Object.assign({}, customRules.value, Object.fromEntries(RULES.map(rule => [rule.id, true])))
+  writeStore("customRules", JSON.stringify(customRules.value))
   refreshScores()
 }
 
@@ -1013,7 +1296,7 @@ function drop(round) {
 
 async function countDown(current, round) {
   let skipped = false
-  const skip = new Promise(resolve => skipCountdown = () => {
+  const skip = current.party ? new Promise(() => {}) : new Promise(resolve => skipCountdown = () => {
     skipped = true
     resolve()
   })
@@ -1119,6 +1402,7 @@ async function startRound(countdown = true, resumed = false) {
   prepare(round, current)
   clearMarkers()
   current.guess = null
+  current.loaded = false
   hasGuess.value = false
   if (!resumed) {
     current.started = null
@@ -1172,13 +1456,25 @@ async function startRound(countdown = true, resumed = false) {
     }
   }
   clearInterval(ticker)
-  if (countdown && game === current && !document.hasFocus()) {
+  if (countdown && game === current && current.state === "round" && !document.hasFocus() && (!current.party || isPartyHost.value)) {
     status.held = true
     await new Promise(resolve => beginRound = resolve)
     beginRound = null
     status.held = false
   }
-  if (game !== current) {
+  if (current.party && !current.started && game === current) {
+    status.waiting = true
+    status.label = "Waiting for the other players"
+    current.loaded = true
+    sendParty({ type: "loaded", round: current.index })
+    const startedAt = await partyStart(current)
+    current.started = Number.isFinite(startedAt) ? localTime(startedAt) : Date.now()
+  }
+  if (game !== current || current.state !== "round") {
+    if (game === current) {
+      intro.value = false
+      introRunning = false
+    }
     resuming.value = false
     drop(round)
     return
@@ -1206,7 +1502,7 @@ async function startRound(countdown = true, resumed = false) {
 }
 
 function removeGuess() {
-  if (!game || game.state !== "round") {
+  if (!game || game.state !== "round" || game.pending) {
     return
   }
   guessMarker?.remove()
@@ -1233,6 +1529,11 @@ function gameSnapshot() {
     daily: game.daily,
     dailyScored: game.dailyScored,
     shared: game.shared,
+    party: game.party || null,
+    partyYou: game.partyYou || null,
+    partyRounds: game.partyRounds || [],
+    partyPlayers: game.partyPlayers || [],
+    pending: game.pending || null,
     rounds: game.rounds.map(({ name, game: which, x, y, z, view }) => ({ name, game: which, x, y, z, view }))
   }
 }
@@ -1288,11 +1589,15 @@ async function restoreGame(saved, { smooth = false, instant = false } = {}) {
   dailyPage.value = false
   scoresPage.value = false
   privacyPage.value = false
+  partyPage.value = false
+  modesPage.value = false
   focusedRound.value = null
   resultsCollapsed.value = false
-  game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(saved.rules), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, started: saved.started ?? (saved.spent ? Date.now() - saved.spent : null), seconds: saved.seconds ?? null, daily: saved.daily || null, dailyScored: Boolean(saved.dailyScored), shared: Boolean(saved.shared) }
+  game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(saved.rules), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, started: saved.started ?? (saved.spent ? Date.now() - saved.spent : null), seconds: saved.seconds ?? null, daily: saved.daily || null, dailyScored: Boolean(saved.dailyScored), shared: Boolean(saved.shared), party: saved.party || null, partyYou: saved.partyYou || null, partyRounds: saved.partyRounds || [], partyPlayers: saved.partyPlayers || [], pending: null }
   gameRules.value = game.rules
   gameTime.value = game.time
+  partyGame.value = game.party
+  partySeed.value = game.party ? game.seed : null
   status.index = game.index + 1
   status.count = game.rounds.length
   status.total = game.total
@@ -1310,6 +1615,11 @@ async function restoreGame(saved, { smooth = false, instant = false } = {}) {
         }
       }
     }
+    if (game === current && saved.pending) {
+      game.pending = saved.pending
+      partyLocked.value = true
+    }
+    reconnectParty()
     return
   }
   backdrop.value.cycle(false)
@@ -1328,6 +1638,7 @@ async function restoreGame(saved, { smooth = false, instant = false } = {}) {
     await Promise.race([bigmap.value.whenReady(), wait(MAP_READY_TIMEOUT_MS)])
   }
   mapWaiting.value = false
+  reconnectParty()
   if (game.state === "result") {
     await showResult(game.results[game.index], !instant)
   } else {
@@ -1335,8 +1646,16 @@ async function restoreGame(saved, { smooth = false, instant = false } = {}) {
   }
 }
 
+function reconnectParty() {
+  if (game?.party && savedSeat(game.party)) {
+    joinParty(game.party)
+  } else if (game?.party) {
+    dropParty()
+  }
+}
+
 function placeGuess(place) {
-  if (!game || game.state !== "round") {
+  if (!game || game.state !== "round" || game.pending) {
     return
   }
   game.guess = place
@@ -1408,7 +1727,11 @@ function tickClock() {
 }
 
 function timeUp() {
-  if (!game || game.state !== "round") {
+  if (!game || game.state !== "round" || game.pending) {
+    return
+  }
+  if (game.party && !game.guess) {
+    lockPartyGuess(scoreGuess(game.rounds[game.index], null, game.rules).entry)
     return
   }
   if (game.guess) {
@@ -1422,7 +1745,7 @@ function timeUp() {
 
 async function finishRound(round, entry) {
   stopClock()
-  entry.seconds = roundSeconds()
+  entry.seconds ??= roundSeconds()
   game.total += entry.score
   game.results.push(entry)
   addFound(round.name)
@@ -1437,7 +1760,7 @@ async function finishRound(round, entry) {
 }
 
 async function submitGuess() {
-  if (!game || game.state !== "round" || !game.guess) {
+  if (!game || game.state !== "round" || !game.guess || game.pending) {
     return
   }
   const round = game.rounds[game.index]
@@ -1445,7 +1768,19 @@ async function submitGuess() {
   if (!found.value.has(round.name)) {
     recordGuess(round.name, { score: entry.score, game: spot.layer.game, x: Math.round(spot.worldX * 10) / 10, y: Math.round(spot.worldY * 10) / 10, mode: modeOf(game.rules) === "hard" ? "hard" : null, seconds: roundSeconds(), limit: game.time })
   }
+  if (game.party) {
+    lockPartyGuess(entry)
+    return
+  }
   await finishRound(round, entry)
+}
+
+function lockPartyGuess(entry) {
+  entry.seconds = roundSeconds()
+  game.pending = entry
+  partyLocked.value = true
+  sendParty({ type: "guess", round: game.index, entry })
+  saveGame()
 }
 
 function scoreGuess(round, guess, rules) {
@@ -1548,6 +1883,8 @@ async function openResults({ instant = false } = {}) {
   dailyPage.value = false
   scoresPage.value = false
   privacyPage.value = false
+  partyPage.value = false
+  modesPage.value = false
   atlas.value = false
   restoring.value = true
   let snapshot = null
@@ -1614,12 +1951,15 @@ async function showResult(entry, animate = false) {
   if (entry.guess) {
     resultMarkers.push(bigmap.value.addMarker(pin(), entry.guess.x, entry.guess.y))
   }
-  bigmap.value.setLines(entry.guess ? [[entry.guess, entry.answer]] : [])
+  const others = partyOthers(game.index).filter(other => other.entry?.guess)
+  others.forEach(({ player, entry: other }) => resultMarkers.push(bigmap.value.addMarker(partyPin(PARTY_COLOURS[player.colour], player.name), other.guess.x, other.guess.y)))
+  const lines = bigmap.value.setLines((entry.guess ? [[entry.guess, entry.answer]] : []).concat(others.map(({ entry: other }) => [other.guess, other.answer])))
+  others.forEach(({ player }, n) => lines[n + (entry.guess ? 1 : 0)].style.stroke = PARTY_COLOURS[player.colour])
   result.value = { key: game.index, card: cauldronFor(game.index + 1), score: entry.score, shown: animate ? 0 : entry.score, distance: distanceLabel(entry), miss: Boolean(entry.miss), lastRound: game.index + 1 >= game.rounds.length, docked: !animate, animate }
   phase.value = "result"
   await nextTick()
-  const points = [entry.guess, entry.answer].filter(Boolean)
-  const room = resultCard.value?.insets() || {}
+  const points = [entry.guess, entry.answer].filter(Boolean).concat(others.map(({ entry: other }) => other.guess))
+  const room = Object.assign(resultCard.value?.insets() || {}, partyRoom())
   const start = { x: points[0].x, y: points[0].y, zoom: 14 }
   if (!animate) {
     resultMarkers.push(bigmap.value.addMarker(viewableAnswer(game.index), entry.answer.x, entry.answer.y))
@@ -1737,11 +2077,22 @@ function drawSummary(fade = false) {
       resultMarkers.push(bigmap.value.addMarker(guess, entry.guess.x, entry.guess.y))
     }
     resultMarkers.push(bigmap.value.addMarker(answer, entry.answer.x, entry.answer.y))
-    return entry.guess ? [guess, answer] : [answer]
+    const others = partyOthers(n).filter(other => other.entry?.guess).map(({ player, entry: other }) => {
+      const element = partyPin(PARTY_COLOURS[player.colour], player.name)
+      element.classList.toggle("fade-in", fade && n < last)
+      resultMarkers.push(bigmap.value.addMarker(element, other.guess.x, other.guess.y))
+      return element
+    })
+    return (entry.guess ? [guess, answer] : [answer]).concat(others)
   })
-  const lined = game.results.map((entry, n) => ({ entry, n })).filter(({ entry }) => entry.guess)
-  const lines = bigmap.value.setLines(lined.map(({ entry }) => [entry.guess, entry.answer]), lined.map(({ n }) => fade && n < last ? "fade-in" : null))
-  lined.forEach(({ n }, line) => summaryParts[n].push(lines[line]))
+  const lined = game.results.flatMap((entry, n) => (entry.guess ? [{ ends: [entry.guess, entry.answer], n, colour: null }] : []).concat(partyOthers(n).filter(other => other.entry?.guess).map(({ player, entry: other }) => ({ ends: [other.guess, other.answer], n, colour: PARTY_COLOURS[player.colour] }))))
+  const lines = bigmap.value.setLines(lined.map(({ ends }) => ends), lined.map(({ n }) => fade && n < last ? "fade-in" : null))
+  lined.forEach(({ n, colour }, line) => {
+    if (colour) {
+      lines[line].style.stroke = colour
+    }
+    summaryParts[n].push(lines[line])
+  })
   dimSummary()
 }
 
@@ -1750,12 +2101,13 @@ function dimSummary() {
 }
 
 function fitSummary() {
-  const room = finalResults.value?.room(resultsCollapsed.value) || {}
+  const room = Object.assign(finalResults.value?.room(resultsCollapsed.value) || {}, partyRoom())
   if (room.peek) {
     focusPeek.value = room.peek
   }
   const entries = focusedRound.value === null ? game.results : [game.results[focusedRound.value]]
-  bigmap.value.fit(entries.flatMap(entry => [entry.guess, entry.answer]).filter(Boolean), room.peek && focusedRound.value !== null ? { inset: room.inset + FOCUS_BAR_HEIGHT } : room)
+  const others = (focusedRound.value === null ? game.results.map((entry, n) => n) : [focusedRound.value]).flatMap(n => partyOthers(n).map(other => other.entry?.guess))
+  bigmap.value.fit(entries.flatMap(entry => [entry.guess, entry.answer]).concat(others).filter(Boolean), room.peek && focusedRound.value !== null ? { inset: room.inset + FOCUS_BAR_HEIGHT } : room)
 }
 
 function focusRound(index) {
@@ -1801,7 +2153,7 @@ async function showSummary(record = true, animate = true) {
   focusedRound.value = null
   resultsCollapsed.value = false
   drawSummary(animate)
-  if (record && modeOf(game.rules) !== "custom") {
+  if (record && !game.party && modeOf(game.rules) !== "custom") {
     const key = name => scoreKey(name, modeOf(game.rules), game.games, game.time)
     writeStore(key("lastScore"), game.total)
     writeStore("lastScoreOverall", game.total)
@@ -1842,7 +2194,7 @@ async function showSummary(record = true, animate = true) {
   }
   phase.value = "summary"
   await nextTick()
-  bigmap.value.fit(game.results.flatMap(entry => [entry.guess, entry.answer]).filter(Boolean), finalResults.value?.room() || {})
+  fitSummary()
 }
 
 function next() {
@@ -1935,6 +2287,8 @@ function resumeGame() {
   dailyPage.value = false
   scoresPage.value = false
   privacyPage.value = false
+  partyPage.value = false
+  modesPage.value = false
   phase.value = paused.phase
   if (phase.value === "summary" && summary.value) {
     summary.value.settled = false
@@ -1947,15 +2301,18 @@ function resumeGame() {
   }
 }
 
-function begin(rounds, gameRulesValue, time = 0, { daily: day = null, dailyScored = false } = {}) {
+function begin(rounds, gameRulesValue, time = 0, { daily: day = null, dailyScored = false, party: code = null, seed = null, index = 0, results = [] } = {}) {
   seedError.value = ""
   closeView()
   stopClock()
   paused = null
   const finished = game?.state === "summary"
-  game = { rounds, index: 0, total: 0, results: [], state: "round", guess: null, rules: fullRules(gameRulesValue), games: gamesOf(fullRules(gameRulesValue)), time, started: null, daily: day, dailyScored }
+  game = { rounds, index, total: results.reduce((sum, entry) => sum + entry.score, 0), results, state: "round", guess: null, rules: fullRules(gameRulesValue), games: gamesOf(fullRules(gameRulesValue)), time, started: null, daily: day, dailyScored, party: code, partyYou: code ? toRaw(party.state).you : null, partyRounds: code ? toRaw(party.state).game.results.slice() : [], partyPlayers: code ? toRaw(party.state).players.slice() : [], pending: null }
+  partyLocked.value = false
+  partyGame.value = code
   rememberRecent(rounds)
-  game.seed = encodeSeed(game)
+  game.seed = seed || encodeSeed(game)
+  partySeed.value = code ? game.seed : null
   game.id = Math.random().toString(36).slice(2, 8)
   const url = gameUrl(game)
   if (history.state?.screen === "game" && !finished) {
@@ -1969,10 +2326,12 @@ function begin(rounds, gameRulesValue, time = 0, { daily: day = null, dailyScore
   dailyPage.value = false
   scoresPage.value = false
   privacyPage.value = false
+  partyPage.value = false
+  modesPage.value = false
   gameRules.value = game.rules
   gameTime.value = game.time
   saveGame()
-  preload(0)
+  preload(index)
   startRound()
 }
 
@@ -2030,7 +2389,7 @@ function onKey(event) {
     focusRound(focusedRound.value)
     return
   }
-  if (isMenu.value && !challenge.value && event.key === "Escape" && (setup.value || choosing.value || atlas.value || dailyPage.value || scoresPage.value || privacyPage.value)) {
+  if (isMenu.value && !challenge.value && event.key === "Escape" && (setup.value || choosing.value || atlas.value || dailyPage.value || scoresPage.value || privacyPage.value || partyPage.value || modesPage.value)) {
     goBack()
     return
   }
@@ -2050,7 +2409,7 @@ function onKey(event) {
     event.preventDefault()
     if (scoreReveal) {
       finishReveal(true)
-    } else {
+    } else if (!game.party || game.index + 1 >= game.rounds.length) {
       next()
     }
   }
@@ -2107,7 +2466,7 @@ onMounted(async () => {
     } else if (devPick) {
       mapTab.value = "dev"
     }
-    replaceScreen(["games", "atlas", "daily", "privacy"].includes(path) ? path : ["setup", "game", "challenge"].includes(path) ? "games" : "home", path === "daily" ? location.href : ["games", "atlas"].includes(path) ? screenUrl(path) + (devPick ? `?dev=${encodeURIComponent(devPick)}` : "") + location.hash : undefined)
+    replaceScreen(["games", "atlas", "daily", "privacy", "party"].includes(path) ? path : ["setup", "game", "challenge"].includes(path) ? "games" : "home", path === "daily" || path === "party" ? location.href :["games", "atlas"].includes(path) ? screenUrl(path) + (devPick ? `?dev=${encodeURIComponent(devPick)}` : "") + location.hash : undefined)
   }
   setup.value = history.state.screen === "setup" || history.state.screen === "customise"
   customising.value = history.state.screen === "customise"
@@ -2117,7 +2476,11 @@ onMounted(async () => {
   dailyFocus.value = dailyPage.value ? dailyFromPath() : null
   scoresPage.value = history.state.screen === "scores"
   privacyPage.value = history.state.screen === "privacy"
+  partyPage.value = history.state.screen === "party"
   atlas.value = history.state.screen === "atlas"
+  if (partyPage.value) {
+    showParty()
+  }
   booting.value = false
   nextTick(() => firstLoad.value = false)
   poolLoading = loadPool()
@@ -2142,6 +2505,23 @@ onMounted(async () => {
 })
 
 watch(swapView, swapped => minimap.value?.setBottomInset(swapped ? 0 : MINIMAP_TUCK))
+
+const stopParty = onParty(applyParty)
+
+watch(() => party.code, code => {
+  if (code && partyPage.value) {
+    replaceScreen("party", partyUrl(code))
+  }
+})
+
+watch(() => party.error, error => {
+  if (error) {
+    dropParty()
+  }
+})
+
+watch([() => party.state?.phase, isPartyHost, rules, partyTime, choices], sendPartySettings)
+watch(partyHere, here => setPartyAway(!here), { immediate: true })
 
 const pageTitle = computed(() => {
   if (viewing.value?.title) {
@@ -2173,6 +2553,12 @@ const pageTitle = computed(() => {
   }
   if (privacyPage.value) {
     return "Privacy Policy"
+  }
+  if (partyPage.value) {
+    return "Party"
+  }
+  if (modesPage.value) {
+    return "New Game"
   }
   return null
 })
@@ -2239,6 +2625,7 @@ watch(previewGame, (value, old) => {
 }, { flush: "sync" })
 
 onBeforeUnmount(() => {
+  stopParty()
   clearInterval(clockTimer)
   window.removeEventListener("keydown", onKey)
   window.removeEventListener("pointerdown", skipPress, { capture: true })
@@ -2257,7 +2644,7 @@ onBeforeUnmount(() => {
   </Teleport>
   <div id="map-full" class="map-full" :class="{ shown: swapView }"></div>
   <GameHud :time="timeLeft" :round="status.index" :count="status.count" :score="status.total" :heading="heading" :hidden="!isRound" :viewing="Boolean(viewing && !viewing.loading)" :clear="clearView" :mode="gameMode" :compass="gameRules.compass" :swapped="swapView" :faded="swapFading" />
-  <GuessPanel :hidden="!isRound" :held="clearView" :has-guess="hasGuess" :swapped="swapView" @guess="submitGuess" @swap="toggleSwap">
+  <GuessPanel :hidden="!isRound" :held="clearView" :has-guess="hasGuess" :swapped="swapView" :waiting="partyWaiting" @guess="submitGuess" @swap="toggleSwap">
     <Teleport to="#map-full" defer :disabled="!swapView">
       <MapView ref="minimap" pickable pois scale modes :faded="swapFading" @pick="placeGuess" />
     </Teleport>
@@ -2276,11 +2663,14 @@ onBeforeUnmount(() => {
     <LoadingEmblem :key="loadingKey" />
   </div>
   <Transition name="card">
-    <ScoreReveal v-if="phase === `result` && result" ref="resultCard" :class="{ held: mapWaiting }" :key="result.key" :card="result.card" :score="result.shown" :distance="result.distance" :miss="result.miss" :last-round="result.lastRound" :docked="result.docked" :animate="result.animate" :snapped="Boolean(result.snapped)" :viewing="Boolean(viewing)" :refocus="Boolean(viewing?.outline && !viewing.loading)" @next="next" @view="viewResult" @back="leaveView" @refocus="sphere.refocus()" />
+    <ScoreReveal v-if="phase === `result` && result" ref="resultCard" :class="{ held: mapWaiting }" :key="result.key" :card="result.card" :score="result.shown" :distance="result.distance" :miss="result.miss" :last-round="result.lastRound" :docked="result.docked" :animate="result.animate" :snapped="Boolean(result.snapped)" :viewing="Boolean(viewing)" :refocus="Boolean(viewing?.outline && !viewing.loading)" :party="Boolean(partyGame)" @next="next" @view="viewResult" @back="leaveView" @refocus="sphere.refocus()" />
+  </Transition>
+  <Transition name="card">
+    <PartyBoard v-if="partyGame && party.state && ((phase === `result` && result) || (phase === `summary` && summary)) && !viewing" class="party-slot" :class="{ held: mapWaiting }" :state="party.state" :round="phase === `result` ? result.key : null" :controls="phase === `summary` ? `lobby` : partyLastRound || party.state.phase !== `result` ? `none` : `ready`" @ready="on => sendParty({ type: 'ready', on })" @start="sendParty({ type: 'start' })" @cancel="sendParty({ type: 'cancel' })" @lobby="backToParty" />
   </Transition>
   <ResultsGate v-if="resultsGate" @show="showSharedResults" @play="playSharedFirst" />
   <Transition name="card">
-    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :time="summary.time" :max="summary.max" :mode="gameMode" :share="summary.share" :shared="summary.shared" :daily="summary.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults" />
+    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :time="summary.time" :max="summary.max" :mode="gameMode" :share="summary.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summary.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults" />
   </Transition>
   <Transition name="card">
     <div v-if="infoBar" class="panel viewing" :class="{ mapped: infoBar.focus && !viewing && !atlas, covered: infoBar.focus && !viewing && !atlas && narrow && !resultsCollapsed }" :style="{ '--focus-peek': `${focusPeek}px` }">
@@ -2300,14 +2690,16 @@ onBeforeUnmount(() => {
   <SlideBackdrop ref="backdrop" :active="((isMenu && !atlas && !resultsGate) || intro) && !restoring && !booting" :timer="isMenu && !atlas && !resultsGate && !restoring && !booting" :caption="!choosing" :dock="homeShown" />
   <AtlasScreen :visible="isMenu && atlas && !viewing" :ready="atlasReady" :found="foundRounds.length" :total="pool.length" :dev="devMode" :tab="mapTab" :list-tab="listTab" :rows="atlasRows" :picked="atlasPicked" :hovered="atlasHovered" :sort="atlasSort" @tab="setMapTab" @sort="setAtlasSort" @pick="pickAtlasRow" @hover="name => atlasHovered = name" />
   <ChallengeScreen :visible="isMenu && Boolean(challenge) && !booting && !restoring" :ready="canPlay" :rules="challenge?.seed.rules" :games="challenge?.seed.games" :rounds="challenge?.seed.rounds.length || 0" :time="challenge?.seed.time || 0" :score="challenge?.score" :error="seedError" @play="playChallenge" />
-  <HomeScreen :visible="homeShown" :count="counts.both" :found="found.size" :ready="canPlay" :best="overall.best" :last="overall.last" :average="overall.average" :daily="dailyCard" :hard-daily="hardDailyCard" :daily-mode="dailyMode" :daily-unplayed="dailyUnplayed" :now="clockNow" @play="goGames" @daily="goDaily(dailyMode)" @daily-mode="setDailyMode" @play-daily="playDaily(dailyMode === 'hard')" @daily-results="day => openDailyResults(day)" @scores="goTo('scores')" @privacy="goTo('privacy')" @atlas="goAtlas" @fold="bottom => homeFold = bottom" />
-  <GamesScreen :visible="isMenu && !challenge && choosing && !(pickingAreas && phone)" back @back="goBack" :phone="phone" @customise="goTo('areas')" :ready="canPlay" :counts="counts" :location-counts="locationCounts" :available="choices.length" :games="games" :preview="previewGame" :lit="litAreas" :lit-tribes="litTribes" :tribe-areas="tribeAreas" :frames="tribeFrames" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" :seed="seedInput" :seed-error="seedError" @games="setGames" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" @seed="openChallenge" />
+  <HomeScreen :visible="homeShown" :count="counts.both" :found="found.size" :ready="canPlay" :best="overall.best" :last="overall.last" :average="overall.average" :daily="dailyCard" :hard-daily="hardDailyCard" :daily-mode="dailyMode" :daily-unplayed="dailyUnplayed" :now="clockNow" @play="goTo('modes')" @daily="goDaily(dailyMode)" @daily-mode="setDailyMode" @play-daily="playDaily(dailyMode === 'hard')" @daily-results="day => openDailyResults(day)" @scores="goTo('scores')" @privacy="goTo('privacy')" @atlas="goAtlas" @fold="bottom => homeFold = bottom" />
+  <GamesScreen :visible="isMenu && !challenge && choosing && !(pickingAreas && phone)" back @back="goBack" :phone="phone" @customise="goTo('areas')" :ready="canPlay" :counts="counts" :location-counts="locationCounts" :available="choices.length" :games="games" :preview="previewGame" :lit="litAreas" :lit-tribes="litTribes" :tribe-areas="tribeAreas" :frames="tribeFrames" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" :seed="seedInput" :seed-error="seedError" :party="partySetup" @games="setGames" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" @seed="openChallenge" />
   <AreasScreen :visible="isMenu && !challenge && choosing && pickingAreas && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :location-counts="locationCounts" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" />
   <ScoresScreen :visible="isMenu && !challenge && scoresPage" back @back="goBack" :groups="breakdown" @best="viewBest" @replay="replay" />
   <PrivacyScreen :visible="isMenu && !challenge && privacyPage" back @back="goBack" />
+  <PartyScreen :visible="isMenu && !challenge && partyPage" back @back="goBack" :ready="canPlay" :state="party.state" :code="party.code" :error="party.error" :connecting="party.connecting" :name="playerName" :prefill="partyPrefill" :available="choices.length" :in-game="Boolean(partySeed && partySeed === party.state?.game?.seed)" @name="namePlayer" @create="startParty" @join="enterParty" @leave="quitParty" @ready="on => sendParty({ type: 'ready', on })" @start="sendParty({ type: 'start' })" @cancel="sendParty({ type: 'cancel' })" @customise="customiseParty" @resume="resumePartyGame" />
+  <PlayScreen :visible="isMenu && !challenge && modesPage" back @back="goBack" :ready="canPlay" @normal="goGames" @party="goParty" />
   <DailyScreen :visible="isMenu && !challenge && dailyPage" back @back="goBack" :ready="canPlay" :mode="dailyMode" :unplayed="dailyUnplayed" :today="dailyMode === 'hard' ? hardDaily : daily" :focus="dailyFocus" :results="dailyResults" :progress="dailyProgress" :finished="dailyFinished" :history="dailyHistory[dailyMode]" :other-history="dailyHistory[dailyMode === 'hard' ? 'normal' : 'hard']" :now="clockNow" :max="ROUNDS * MAX_POINTS" @mode="setDailyMode" @play="playDaily(dailyMode === 'hard')" @replay="row => startDaily(row.day, row.seed)" @open="openDaily" @today="goTo('daily')" @results="openDailyResults" />
-  <SetupScreen :visible="isMenu && !challenge && setup && !(customising && phone)" back @back="goBack" :ready="canPlay" :scored="scored" :available="choices.length" :rounds="roundCount" :games="chosenGames" :mode="mode" :custom-rules="customRules" :best="best" :last="last" :average="average" :phone="phone" :time="timeLimit" @start="newGame" @mode="setMode" @rule="setRule" @time="setTimeLimit" @customise="goTo('customise')" />
-  <CustomiseScreen :visible="isMenu && !challenge && setup && customising && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :rounds="roundCount" :custom-rules="customRules" @start="newGame" @rule="setRule" />
+  <SetupScreen :visible="isMenu && !challenge && setup && !(customising && phone)" back @back="goBack" :ready="canPlay" :scored="scored" :available="choices.length" :rounds="roundCount" :games="chosenGames" :mode="mode" :custom-rules="customRules" :best="best" :last="last" :average="average" :phone="phone" :time="partySetup ? partyTime : timeLimit" :default-time="partySetup ? DEFAULT_PARTY_TIME : DEFAULT_TIME" :limits="partySetup ? PARTY_LIMITS : TIME_LIMITS" :party="partySetup" @start="finishSetup" @mode="setMode" @rule="setRule" @reset-rules="resetRules" @time="value => partySetup ? setPartyTime(value) : setTimeLimit(value)" @customise="goTo('customise')" />
+  <CustomiseScreen :visible="isMenu && !challenge && setup && customising && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :rounds="roundCount" :custom-rules="customRules" :party="partySetup" @start="finishSetup" @rule="setRule" />
   <RoundIntro :visible="intro" :number="status.index" :count="status.count" :progress="status.progress" :label="status.label" :tip="status.tip" :mode="gameMode" :time="gameTime" :countdown="status.countdown" :steps="COUNTDOWN" :waiting="status.waiting" :held="status.held" @begin="startHeld" />
 </template>
 
@@ -2478,6 +2870,23 @@ onBeforeUnmount(() => {
 .held {
   opacity: 0;
   visibility: hidden;
+}
+
+.party-slot {
+  position: fixed;
+  top: 50%;
+  right: 20px;
+  z-index: 7;
+  translate: 0 -50%;
+}
+
+@media (max-width: 899px) {
+  .party-slot {
+    top: auto;
+    right: 50%;
+    bottom: 84px;
+    translate: 50% 0;
+  }
 }
 
 .bigmap :deep(.map-canvas) {

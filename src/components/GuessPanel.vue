@@ -3,11 +3,11 @@ import { computed } from "vue"
 import { useMedia } from "../lib/media.js"
 import SwapText from "./SwapText.vue"
 
-const props = defineProps({ hidden: Boolean, held: Boolean, hasGuess: Boolean, swapped: Boolean })
+const props = defineProps({ hidden: Boolean, held: Boolean, hasGuess: Boolean, swapped: Boolean, waiting: String })
 const emit = defineEmits(["guess", "swap"])
 const compact = useMedia("(hover: none), (max-width: 640px)")
 const swapTitle = computed(() => props.swapped ? "Swap back: photosphere full screen" : "Swap: map full screen")
-const guessLabel = computed(() => props.hasGuess ? "Guess" : "Place your guess")
+const guessLabel = computed(() => props.waiting || (props.hasGuess ? "Guess" : "Place your guess"))
 function guess() {
   emit("guess")
 }
@@ -22,7 +22,7 @@ function guess() {
     </div>
     <div class="actions" :class="{ 'button-row': compact, bright: compact }">
       <button v-if="compact" class="secondary" type="button" @click="emit('swap')"><SwapText :text="swapped ? 'Photosphere' : 'Map'" /></button>
-      <button class="submit" type="button" :disabled="!hasGuess" @click="guess"><SwapText :text="guessLabel" /></button>
+      <button class="submit" type="button" :disabled="!hasGuess || Boolean(waiting)" @click="guess"><SwapText :text="guessLabel" /></button>
     </div>
   </div>
 </template>

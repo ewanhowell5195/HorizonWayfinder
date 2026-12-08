@@ -33,7 +33,7 @@ function rayGradient() {
   return `conic-gradient(${stops.join(", ")})`
 }
 
-const props = defineProps({ results: Array, total: Number, time: String, max: Number, mode: String, share: Object, shared: Boolean, daily: Object, animate: Boolean, focused: Number, collapsed: Boolean })
+const props = defineProps({ results: Array, total: Number, time: String, max: Number, mode: String, share: Object, shared: Boolean, party: Boolean, daily: Object, animate: Boolean, focused: Number, collapsed: Boolean })
 const emit = defineEmits(["menu", "again", "view", "settled", "collapse"])
 const playing = props.animate
 const shown = ref(playing ? 0 : props.total)
@@ -216,7 +216,7 @@ defineExpose({ room, skip })
             <button class="secondary" :class="{ copied: copied === 'results' }" type="button" :title="share.results" @click="copy('results')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>{{ copied === "results" ? "Copied" : "Share results" }}</button>
             <button class="secondary" :class="{ copied: copied === 'challenge' }" type="button" :title="share.challenge" @click="copy('challenge')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 17.5 3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2M14.5 6.5 18 3h3v3l-3.5 3.5M5 14l4 4M7 17l-3 3M3 19l2 2" /></svg>{{ copied === "challenge" ? "Copied" : "Challenge a friend" }}</button>
           </div>
-          <div class="actions button-row bright">
+          <div v-if="!party" class="actions button-row bright">
             <button class="secondary" type="button" @click="emit('menu')">Menu</button>
             <button type="button" @click="emit('again')">{{ daily || shared ? "New game" : "Play again" }}</button>
           </div>

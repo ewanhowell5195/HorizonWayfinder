@@ -16,7 +16,7 @@ const GAMES = [
   { id: "custom", name: "Custom", detail: "Pick the areas yourself", glyph: ["custom"] }
 ]
 
-const props = defineProps({ visible: Boolean, ready: Boolean, counts: Object, locationCounts: Object, available: Number, games: String, preview: String, lit: Array, litTribes: Array, tribeAreas: Object, frames: Object, tribes: Array, tribeFilter: Boolean, tribeCounts: Object, matched: Boolean, customRules: Object, seed: String, seedError: String, phone: Boolean })
+const props = defineProps({ visible: Boolean, ready: Boolean, counts: Object, locationCounts: Object, available: Number, games: String, preview: String, lit: Array, litTribes: Array, tribeAreas: Object, frames: Object, tribes: Array, tribeFilter: Boolean, tribeCounts: Object, matched: Boolean, customRules: Object, seed: String, seedError: String, phone: Boolean, party: Boolean })
 const emit = defineEmits(["games", "rule", "tribe-filter", "next", "seed", "customise"])
 const seedText = ref(props.seed || "")
 const custom = computed(() => props.games === "custom")
@@ -118,7 +118,7 @@ function playSeed() {
     <div class="cta rise" style="--i: 5">
       <button class="action" type="button" :disabled="!ready || (!customising && !available)" @click="emit(customising ? 'customise' : 'next')"><SwapText :text="customising ? 'Customise' : 'Next'"><ArrowIcon /></SwapText></button>
     </div>
-    <form class="seed rise" style="--i: 6" @submit.prevent="playSeed">
+    <form v-if="!party" class="seed rise" style="--i: 6" @submit.prevent="playSeed">
       <input v-model="seedText" type="text" spellcheck="false" autocomplete="off" placeholder="Paste a seed or link to replay a game" aria-label="Seed">
       <button class="secondary" type="submit" :disabled="!ready || !seedText.trim()">Play seed</button>
       <p v-if="seedError" class="seed-error">{{ seedError }}</p>

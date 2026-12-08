@@ -8,6 +8,8 @@ import { PAGES, PAGE_ALIASES, challengeDetail, dailyDetail, pageFor, pageHtml, r
 // the routes with a file in functions/
 const CHALLENGE_ROUTES = ["challenge", "game"]
 const LIVE_SITE = "https://horizonwayfind.ing"
+// the port `npx wrangler dev` serves party/ on
+const PARTY_DEV = "http://127.0.0.1:8787"
 const SPHERES = JSON.parse(await fs.promises.readFile(path.join(import.meta.dirname, "public", "photospheres", "photospheres.json"), "utf8"))
 const SPHERE_COUNTS = { both: Object.keys(SPHERES.hzd).length + Object.keys(SPHERES.hfw).length, hzd: Object.keys(SPHERES.hzd).length, hfw: Object.keys(SPHERES.hfw).length }
 // functions/ import prerender.js from here
@@ -185,5 +187,5 @@ export default defineConfig({
   plugins: [reloadWebGL(), vue(), minifyJson(), pageStubs(), readOnlyApi()],
   define: { __SPHERE_COUNTS__: SPHERE_COUNTS },
   css: { postcss: { plugins: [hoverOnly()] } },
-  server: { host: "127.0.0.1", port: 9123, strictPort: true, proxy: { "/api": { target: LIVE_SITE, changeOrigin: true } } }
+  server: { host: "127.0.0.1", port: 9123, strictPort: true, proxy: { "/api/party": { target: PARTY_DEV, ws: true, changeOrigin: true, rewrite: url => url.replace(/^\/api/, "") }, "/api": { target: LIVE_SITE, changeOrigin: true } } }
 })
