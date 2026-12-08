@@ -244,6 +244,10 @@ export function usePartyCountdown(state) {
   })
 }
 
+export function notReady(players) {
+  return players.length === 1 ? `${players[0].name} is not ready yet` : `${players.length} not ready yet`
+}
+
 export function usePartyStatus(state, active) {
   const countdown = usePartyCountdown(state)
   return computed(() => {
@@ -254,7 +258,7 @@ export function usePartyStatus(state, active) {
     if (countdown.value !== null) {
       return `Next round in ${countdown.value}`
     }
-    const waitingOn = current.players.filter(player => player.id !== current.host && !player.left && !player.ready).length
-    return current.host === current.you ? (waitingOn ? `${waitingOn} not ready yet` : "Everyone is ready") : "Waiting for the host"
+    const waitingOn = current.players.filter(player => player.id !== current.host && !player.left && !player.ready)
+    return current.host === current.you ? (waitingOn.length ? notReady(waitingOn) : "Everyone is ready") : "Waiting for the host"
   })
 }

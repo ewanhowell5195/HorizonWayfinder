@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue"
 import { timeLabel } from "../lib/rules.js"
 import { MAX_PLAYERS, NAME_LENGTH, cleanCode } from "../lib/partyRules.js"
-import { PARTY_COLOURS, party } from "../lib/party.js"
+import { PARTY_COLOURS, notReady, party } from "../lib/party.js"
 import ArrowIcon from "./ArrowIcon.vue"
 import MenuScreen from "./MenuScreen.vue"
 
@@ -27,7 +27,7 @@ const joinCode = computed(() => cleanCode(codeText.value))
 const errorText = computed(() => props.error ? ERRORS[props.error] || ERRORS.bad : "")
 const link = computed(() => props.code ? `${location.origin}/party/${props.code}` : "")
 const present = computed(() => props.state ? props.state.players.filter(player => !player.left) : [])
-const waitingOn = computed(() => present.value.filter(player => player.id !== props.state.host && !player.ready).length)
+const waitingOn = computed(() => present.value.filter(player => player.id !== props.state.host && !player.ready))
 
 watch(() => props.name, value => nameText.value = value || "")
 watch(() => props.prefill, value => {
@@ -178,7 +178,7 @@ onBeforeUnmount(() => {
         <button v-else class="action" :class="{ secondary: you?.ready }" type="button" :disabled="Boolean(state.countdown && you?.ready)" @click="emit('ready', !you?.ready)"><template v-if="you?.ready">Ready<svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12.5 5 5L20 6.5" /></svg></template><template v-else>I'm ready</template></button>
         <div class="meta">
           <strong v-if="countdown !== null">Starting in {{ countdown }}</strong>
-          <strong v-else-if="isHost">{{ waitingOn ? `${waitingOn} not ready yet` : present.length > 1 ? "Everyone is ready" : "Waiting for players" }}</strong>
+          <strong v-else-if="isHost">{{ waitingOn.length ? notReady(waitingOn) : present.length > 1 ? "Everyone is ready" : "Waiting for players" }}</strong>
           <strong v-else>Waiting for the host</strong>
           <span>{{ state.settings ? `${state.settings.count} rounds, ${timeLabel(state.settings.time)} each` : "" }}</span>
         </div>

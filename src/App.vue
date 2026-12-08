@@ -263,8 +263,8 @@ const partyWaiting = computed(() => {
   if (!partyLocked.value) {
     return ""
   }
-  const left = party.state?.phase === "round" ? party.state.players.filter(player => !player.left && !player.guessed).length : 0
-  return left ? `Waiting for ${left} ${left === 1 ? "player" : "players"}` : "Waiting"
+  const left = party.state?.phase === "round" ? party.state.players.filter(player => !player.left && !player.guessed) : []
+  return left.length === 1 ? `Waiting for ${left[0].name}` : left.length ? `Waiting for ${left.length} players` : "Waiting"
 })
 const partyHere = computed(() => {
   if (!party.state) {
