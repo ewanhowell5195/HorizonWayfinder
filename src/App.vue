@@ -53,7 +53,7 @@ const SCREEN_PATHS = { home: "", scores: "", games: "play", areas: "play", setup
 const PARTY_TIME = "partyTime"
 // the PartyBoard width plus its margin
 const PARTY_BOARD_ROOM = 360
-const VIEW_SEND_MS = 100
+const VIEW_SEND_MS = 200
 // .party-slot's bottom on narrow screens
 const PARTY_NARROW_BOTTOM = 84
 // PartyBoard's .status height and offset, plus a margin
