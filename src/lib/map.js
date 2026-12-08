@@ -129,6 +129,9 @@ const fragmentSource = `#version 300 es
   uniform sampler2D uRegions;
   uniform vec4 uRegionRect;
   uniform float uRegionsOn;
+  uniform sampler2D uGaps;
+  uniform vec4 uGapRect;
+  uniform float uGapsOn;
   uniform float uTime;
   uniform vec4 uDomain;
   uniform vec3 uGrid;
@@ -183,6 +186,14 @@ const fragmentSource = `#version 300 es
         ivec2 regionSize = textureSize(uRegions, 0);
         vec3 fill = texelFetch(uRegions, clamp(ivec2(regionUv * vec2(regionSize)), ivec2(0), regionSize - 1), 0).rgb;
         color = mix(color, fill, ${REGION_FILL.toFixed(2)});
+      }
+    }
+    if (uGapsOn > 0.0) {
+      vec2 gapUv = vec2(vWorld.x - uGapRect.x, uGapRect.y - vWorld.y) / uGapRect.zw;
+      if (all(greaterThanEqual(gapUv, vec2(0.0))) && all(lessThanEqual(gapUv, vec2(1.0)))) {
+        ivec2 gapSize = textureSize(uGaps, 0);
+        vec4 gap = texelFetch(uGaps, clamp(ivec2(gapUv * vec2(gapSize)), ivec2(0), gapSize - 1), 0);
+        color = mix(color, gap.rgb, gap.a);
       }
     }
     outColor = gl_FrontFacing ? vec4(color * alpha * shade, alpha) : vec4(0.0, 0.0, 0.0, 1.0);
@@ -334,6 +345,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
   let heatAmount = 0
   let heatNext = null
   const regions = {}
+  const gaps = {}
   let cloudsTexture = null
   let cloudsFallback = null
   const clouds = shared(`${root}clouds.avif`, decodeBitmap)
@@ -370,7 +382,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
 
   function initGL() {
     program = createProgram(vertexSource, fragmentSource)
-    for (const name of ["uViewProj", "uRect", "uUv", "uRelief", "uSkirt", "uSolid", "uDepth", "uColor", "uBorder", "uHatch", "uOccupancy", "uReveal", "uClouds", "uRevealRect", "uRevealOn", "uRevealFrom", "uHeat", "uHeatRect", "uHeatOn", "uRegions", "uRegionRect", "uRegionsOn", "uTime", "uDomain", "uGrid", "uOffset"]) {
+    for (const name of ["uViewProj", "uRect", "uUv", "uRelief", "uSkirt", "uSolid", "uDepth", "uColor", "uBorder", "uHatch", "uOccupancy", "uReveal", "uClouds", "uRevealRect", "uRevealOn", "uRevealFrom", "uHeat", "uHeatRect", "uHeatOn", "uRegions", "uRegionRect", "uRegionsOn", "uGaps", "uGapRect", "uGapsOn", "uTime", "uDomain", "uGrid", "uOffset"]) {
       uniforms[name] = gl.getUniformLocation(program, name)
     }
     meshes = MESH_SIZES.map(createMesh)
@@ -398,8 +410,8 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
     if (heat) {
       heat.texture = heatTexture(heat)
     }
-    for (const region of Object.values(regions)) {
-      region.texture = regionTexture(region)
+    for (const entry of Object.values(regions).concat(Object.values(gaps))) {
+      entry.texture = regionTexture(entry)
     }
     needsDraw = true
   }
@@ -1441,6 +1453,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       gl.bindTexture(gl.TEXTURE_2D, heat.texture)
     }
     gl.uniform1i(uniforms.uRegions, 8)
+    gl.uniform1i(uniforms.uGaps, 9)
     gl.uniform1f(uniforms.uTime, (performance.now() / 1000 * CLOUD_SPEED) % 10000)
     if (reveal) {
       gl.uniform4f(uniforms.uRevealRect, reveal.x, reveal.y, reveal.width, reveal.height)
@@ -1467,6 +1480,13 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
         gl.uniform4f(uniforms.uRegionRect, region.rect[0], region.rect[1], region.rect[2], region.rect[3])
         gl.activeTexture(gl.TEXTURE8)
         gl.bindTexture(gl.TEXTURE_2D, region.texture)
+      }
+      const gap = gaps[layer.game]
+      gl.uniform1f(uniforms.uGapsOn, gap ? 1 : 0)
+      if (gap) {
+        gl.uniform4f(uniforms.uGapRect, gap.rect[0], gap.rect[1], gap.rect[2], gap.rect[3])
+        gl.activeTexture(gl.TEXTURE9)
+        gl.bindTexture(gl.TEXTURE_2D, gap.texture)
       }
       wanted.filter(node => node.layer === layer).forEach(drawNode)
     }
@@ -2546,6 +2566,17 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       if (region) {
         const entry = { width: region.width, height: region.height, rect: region.rect, data: regionPixels(region) }
         regions[game] = Object.assign(entry, { texture: regionTexture(entry) })
+      }
+      needsDraw = true
+    },
+    setGaps(game, gap) {
+      if (gaps[game]) {
+        gl.deleteTexture(gaps[game].texture)
+        delete gaps[game]
+      }
+      if (gap) {
+        const entry = { width: gap.width, height: gap.height, rect: gap.rect, data: gap.data }
+        gaps[game] = Object.assign(entry, { texture: regionTexture(entry) })
       }
       needsDraw = true
     },
