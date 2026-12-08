@@ -72,10 +72,10 @@ onBeforeUnmount(() => {
   <div class="hud" :class="{ hidden: hidden && !viewing, 'compass-only': viewing || leftView, clear }">
     <div ref="stats" class="stats" :class="{ duel }">
       <img class="emblem" :src="emblem" alt="">
-      <div class="stat"><span>Round</span><strong>{{ round }}<template v-if="count"> / {{ count }}</template></strong></div>
+      <div class="stat"><span>Round</span><strong>{{ round }}<template v-if="count"> / {{ count }}</template><em v-if="stake" class="round-stake stake" :class="{ heal: stake.heal }">{{ stake.heal ? "Heal" : `×${stake.multiplier}` }}</em></strong></div>
       <template v-if="duel">
         <div v-for="player in duel" :key="player.id" class="stat health" :style="{ '--party': player.colour }"><span>{{ player.you ? "You" : player.name }}</span><strong>{{ player.health.toLocaleString() }}</strong></div>
-        <div v-if="stake" class="stat"><span>{{ stake.heal ? "Round" : "Damage" }}</span><strong class="stake" :class="{ heal: stake.heal }">{{ stake.heal ? "Heal" : `×${stake.multiplier}` }}</strong></div>
+        <div v-if="stake" class="stat stake-stat"><span>{{ stake.heal ? "Round" : "Damage" }}</span><strong class="stake" :class="{ heal: stake.heal }">{{ stake.heal ? "Heal" : `×${stake.multiplier}` }}</strong></div>
       </template>
       <div v-else class="stat"><span>Score</span><strong>{{ score.toLocaleString() }}</strong></div>
       <div v-if="mode !== 'normal'" class="stat mode-stat"><span>Mode</span><strong class="mode">{{ MODE_NAMES[mode] }}</strong></div>
@@ -174,6 +174,13 @@ onBeforeUnmount(() => {
   color: #62d26f;
 }
 
+.round-stake {
+  display: none;
+  margin-left: 5px;
+  font-size: 13px;
+  font-style: normal;
+}
+
 .round-timer {
   position: fixed;
   left: 50%;
@@ -254,8 +261,12 @@ onBeforeUnmount(() => {
     translate: -50% calc(-35.5px - 10.5 * var(--u));
   }
 
-  .stats.duel .emblem, .stats.duel .mode-stat {
+  .stats.duel .emblem, .stats.duel .mode-stat, .stake-stat {
     display: none;
+  }
+
+  .round-stake {
+    display: inline;
   }
 
   .stat.health span {
