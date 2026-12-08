@@ -43,7 +43,7 @@ import { decodeScore, decodeSeed, encodeSeed, seededRandom, seedLink } from "./l
 import { useMedia } from "./lib/media.js"
 import { codeView, pickView, viewCode } from "./lib/view.js"
 import { dailyDay, dailyName, dailyOfParams, dailyPath, dailyQuery, dayLabel, fetchDaily, fetchDailyHistory, isHard, keyDay, postDaily, todayUtc, yesterdayUtc } from "./lib/daily.js"
-import { decodeGuesses, decodeSeconds, guessCode, resultsPath } from "./lib/results.js"
+import { decodeGuesses, decodeResults, decodeSeconds, encodeResults, guessCode, resultsPath } from "./lib/results.js"
 
 const COUNTDOWN = 3
 const SEPARATE_PIECE = "hfw-east"
@@ -295,6 +295,7 @@ const duelPlayers = computed(() => {
     return { id, you: id === you, name: player?.name || state.names[id], colour: PARTY_COLOURS[player?.colour ?? state.colours[id]], health: state.health[id] }
   }).sort((a, b) => b.you - a.you)
 })
+const boardState = computed(() => partyGame.value && party.state ? party.state : summary.value?.board || null)
 const partyLastRound = computed(() => Boolean(party.state?.game && (party.state.game.duel ? party.state.game.duel.winner : party.state.game.index + 1 >= party.state.game.count)))
 
 let game = null
@@ -1024,7 +1025,7 @@ function partyOthers(index) {
 }
 
 function partyRoom() {
-  if (!partyGame.value) {
+  if (!boardState.value) {
     return {}
   }
   if (narrow.value) {
@@ -1054,12 +1055,13 @@ const summaryShown = computed(() => {
   }
   const entries = game.rounds.map((_, n) => game.partyRounds[n]?.[id] || null)
   const total = entries.reduce((sum, entry) => sum + (entry?.score || 0), 0)
-  const seconds = entries.every(entry => typeof entry?.seconds === "number") ? entries.reduce((sum, entry) => sum + entry.seconds, 0) : null
+  const player = game.partyPlayers.find(entry => entry.id === id)
+  const seconds = player ? partySeconds(game, player) : null
   return Object.assign({}, summary.value, { total, results: entries.map(entry => entry ? { distance: distanceLabel(entry), score: entry.score } : { distance: "No guess", score: 0 }), time: seconds === null ? null : clockLabel(seconds), share: null, daily: null })
 })
 
 function focusPlayer(id) {
-  if (!game?.party || (game.state !== "result" && game.state !== "summary")) {
+  if (!game?.partyYou || (game.state !== "result" && game.state !== "summary")) {
     return
   }
   const rounds = game.state === "summary" ? game.partyRounds : [game.partyRounds[game.index]]
@@ -2016,8 +2018,28 @@ function totalSeconds(finished) {
   return finished.results.every(entry => typeof entry.seconds === "number") ? finished.results.reduce((sum, entry) => sum + entry.seconds, 0) : finished.seconds ?? null
 }
 
+function partySeconds(finished, player) {
+  const entries = finished.partyRounds.map(round => round?.[player.id])
+  return entries.every(entry => typeof entry?.seconds === "number") ? entries.reduce((sum, entry) => sum + entry.seconds, 0) : player.seconds ?? null
+}
+
+function sharedPlayers(finished) {
+  const players = finished.partyYou ? finished.partyPlayers || [] : []
+  const you = players.find(player => player.id === finished.partyYou)
+  const own = { name: you?.name, colour: you?.colour ?? 0, seconds: totalSeconds(finished), guesses: finished.results.map(entry => entry.guess) }
+  const others = players.filter(player => player.id !== finished.partyYou).map(player => ({ name: player.name, colour: player.colour, seconds: partySeconds(finished, player), guesses: finished.results.map((_, n) => finished.partyRounds[n]?.[player.id]?.guess || null) }))
+  return [own].concat(you ? others : [])
+}
+
+function roundAnswers(rounds) {
+  return rounds.map(round => {
+    const { x, y } = bigmap.value.place(round.game, round.x, round.y)
+    return { x, y }
+  })
+}
+
 function resultsUrl(finished) {
-  return import.meta.env.BASE_URL + resultsPath({ daily: finished.daily, seed: finished.seed, code: guessCode(finished.results), total: finished.total, seconds: totalSeconds(finished) })
+  return import.meta.env.BASE_URL + resultsPath({ daily: finished.daily, seed: finished.seed, results: encodeResults(sharedPlayers(finished), roundAnswers(finished.rounds)), total: finished.total })
 }
 
 let resultsToken = 0
@@ -2037,8 +2059,8 @@ async function resultsSnapshot() {
     code = info.seed
   }
   const seed = decodeSeed(code)
-  const guesses = seed && decodeGuesses(params.get("g"), seed.rounds.length)
-  if (!guesses) {
+  const legacy = seed && !params.has("r") && decodeGuesses(params.get("g"), seed.rounds.length)
+  if (!seed || (!params.has("r") && !legacy)) {
     return null
   }
   await loadPool()
@@ -2048,9 +2070,15 @@ async function resultsSnapshot() {
   }
   const rounds = seed.rounds.map(round => Object.assign({}, byName.get(round.name), { view: round.view }))
   await loadMaps()
-  const results = rounds.map((round, n) => scoreGuess(round, guesses[n], fullRules(seed.rules)).entry)
+  const rules = fullRules(seed.rules)
+  const players = legacy ? [{ seconds: decodeSeconds(params.get("t")), guesses: legacy }] : decodeResults(params.get("r"), roundAnswers(rounds))
+  if (!players) {
+    return null
+  }
+  const results = rounds.map((round, n) => scoreGuess(round, players[0].guesses[n], rules).entry)
+  const party = players.length > 1 ? players.map((player, n) => Object.assign({ id: `p${n}`, connected: true }, player)) : []
   const played = Boolean(day && dailyResults.value[day]) || rounds.every(round => found.value.has(round.name))
-  const own = day ? dailyResults.value[day]?.g === params.get("g") : played
+  const own = day ? dailyResults.value[day]?.g === guessCode(results) : played
   const revealed = readJson(REVEALED_GAMES) || []
   return {
     gated: !played && !revealed.includes(revealKey(day, seed.code)),
@@ -2065,10 +2093,13 @@ async function resultsSnapshot() {
     guess: null,
     time: seed.time || 0,
     started: null,
-    seconds: decodeSeconds(params.get("t")),
+    seconds: players[0].seconds,
     daily: day,
     dailyScored: false,
     shared: !own,
+    partyYou: party.length ? party[0].id : null,
+    partyPlayers: party.map(({ id, name, colour, connected, seconds }) => ({ id, name, colour, connected, seconds })),
+    partyRounds: rounds.map((round, n) => Object.fromEntries(party.map(player => [player.id, scoreGuess(round, player.guesses[n], rules).entry]))),
     rounds: rounds.map(({ name, game: which, x, y, z, view }) => ({ name, game: which, x, y, z, view }))
   }
 }
@@ -2369,7 +2400,7 @@ async function showSummary(record = true, animate = true) {
     writeStore(key("scoreSum"), (storedScore(key("scoreSum")) || 0) + game.total)
     refreshScores()
   }
-  summary.value = { seed: game.seed, total: game.total, max: game.rounds.length * MAX_POINTS, results: game.results.map(entry => ({ distance: distanceLabel(entry), score: entry.score })), time: Number.isFinite(totalSeconds(game)) ? clockLabel(totalSeconds(game)) : null, animate, settled: false, daily: null, share: null, shared: Boolean(game.shared) }
+  summary.value = { seed: game.seed, total: game.total, max: game.rounds.length * MAX_POINTS, results: game.results.map(entry => ({ distance: distanceLabel(entry), score: entry.score })), time: Number.isFinite(totalSeconds(game)) ? clockLabel(totalSeconds(game)) : null, animate, settled: false, daily: null, share: null, shared: Boolean(game.shared), board: game.partyYou && game.partyPlayers.length > 1 ? { you: game.shared ? null : game.partyYou, lead: game.partyYou, host: null, players: game.partyPlayers, game: { results: game.partyRounds } } : null }
   if (!game.duel) {
     replaceScreen("results", resultsUrl(game))
   }
@@ -2912,7 +2943,7 @@ onBeforeUnmount(() => {
   </Transition>
   <Transition name="card">
     <DuelBoard v-if="duelGame && duelView && partyGame && party.state && phase === `result` && result && !viewing" ref="partyBoard" :key="result.key" class="party-slot result" :class="{ held: mapWaiting }" :state="party.state" :duel="duelView" :round="result.key" :ticks="!partyLastRound && party.state.phase === `result`" :focused="focusedPlayer" :animate="result.animate && !result.docked" :skipped="Boolean(result.snapped)" @focus="focusPlayer" @docked="fitNarrowResult" />
-    <PartyBoard v-else-if="!duelGame && partyGame && party.state && ((phase === `result` && result) || (phase === `summary` && summary)) && !viewing" ref="partyBoard" class="party-slot" :class="{ held: mapWaiting, summary: phase === `summary`, result: phase === `result` }" :state="party.state" :round="phase === `result` ? result.key : null" :ticks="phase === `result` && !partyLastRound && party.state.phase === `result`" :focused="focusedPlayer" @focus="focusPlayer" />
+    <PartyBoard v-else-if="!duelGame && boardState && ((phase === `result` && result && partyGame) || (phase === `summary` && summary)) && !viewing" ref="partyBoard" class="party-slot" :class="{ held: mapWaiting, summary: phase === `summary`, result: phase === `result` }" :state="boardState" :round="phase === `result` ? result.key : null" :ticks="phase === `result` && !partyLastRound && boardState.phase === `result`" :focused="focusedPlayer || boardState.lead" @focus="focusPlayer" />
   </Transition>
   <ResultsGate v-if="resultsGate" @show="showSharedResults" @play="playSharedFirst" />
   <Transition name="card">
