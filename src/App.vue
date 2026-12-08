@@ -270,7 +270,7 @@ const partyHere = computed(() => {
   if (!party.state) {
     return false
   }
-  if (partyPage.value) {
+  if (partyPage.value || (partySetup.value && isMenu.value && (choosing.value || setup.value))) {
     return true
   }
   return !isMenu.value && partyGame.value === party.code && (!party.state.game || partySeed.value === party.state.game.seed)
