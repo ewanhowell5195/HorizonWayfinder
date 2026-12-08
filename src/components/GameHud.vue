@@ -79,7 +79,7 @@ onBeforeUnmount(() => {
     <Teleport to="#sphere-box" defer :disabled="!swapped">
       <HudCompass v-if="showsCompass" ref="compassView" :heading="heading" :boxed="swapped" :faded="faded" :placement="placement" :raised="clear" />
     </Teleport>
-    <div v-if="time !== null" class="round-timer caps" :class="[timerSpot, { low: time <= LOW_SECONDS }]" :style="timerTop !== null ? { top: `${timerTop}px` } : null" role="timer" aria-label="Time left"><span :key="time">{{ clock }}</span></div>
+    <div v-if="time !== null" class="round-timer caps" :class="[timerSpot, { low: time <= LOW_SECONDS, raised: clear && timerSpot === 'under' && placement === 'below' }]" :style="timerTop !== null ? { top: `${timerTop}px` } : null" role="timer" aria-label="Time left"><span :key="time">{{ clock }}</span></div>
   </div>
 </template>
 
@@ -112,11 +112,11 @@ onBeforeUnmount(() => {
   visibility: hidden;
 }
 
-.hud::before, .stats, .round-timer {
+.hud::before, .stats {
   transition: opacity 0.3s ease;
 }
 
-.hud.clear::before, .hud.clear .stats, .hud.clear .round-timer {
+.hud.clear::before, .hud.clear .stats {
   opacity: 0;
 }
 
@@ -168,6 +168,12 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
   --u: calc(100vh / 1080);
   filter: drop-shadow(0 0 calc(1.5 * var(--u)) rgba(0, 0, 0, 0.6)) drop-shadow(0 0 calc(1.5 * var(--u)) rgba(0, 0, 0, 0.6));
+  transition: translate 0.3s ease;
+}
+
+/* the .hud-compass.below and .raised tops in HudCompass.vue */
+.round-timer.raised {
+  translate: -50% calc(-47.5px - 10.5 * var(--u));
 }
 
 .round-timer.header {
@@ -205,6 +211,10 @@ onBeforeUnmount(() => {
 
   .round-timer.below {
     top: 80px;
+  }
+
+  .round-timer.raised {
+    translate: -50% calc(-35.5px - 10.5 * var(--u));
   }
 }
 </style>
