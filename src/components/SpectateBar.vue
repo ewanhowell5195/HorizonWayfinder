@@ -10,8 +10,7 @@
 
 <template>
   <div class="spectate panel" :class="{ shown: shown && others.length }">
-    <span class="label">Watch</span>
-    <button type="button" :class="{ active: !watching }" @click="emit('watch', null)">You</button>
+    <span class="label">Watching</span>
     <button v-for="player in others" :key="player.id" type="button" :class="{ active: watching === player.id }" :disabled="player.guessed" :title="player.guessed ? `${player.name} has guessed` : `Watch ${player.name} look around`" :style="{ '--party': PARTY_COLOURS[player.colour] }" @click="emit('watch', player.id)">
       <i class="swatch"></i>{{ player.name }}<svg v-if="player.guessed" class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12.5 5 5L20 6.5" /></svg>
     </button>
