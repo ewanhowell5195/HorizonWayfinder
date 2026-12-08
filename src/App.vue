@@ -985,6 +985,10 @@ function focusPlayer(id) {
   if (!game?.party || (game.state !== "result" && game.state !== "summary")) {
     return
   }
+  const rounds = game.state === "summary" ? game.partyRounds : [game.partyRounds[game.index]]
+  if (id !== game.partyYou && !rounds.some(round => round?.[id]?.guess)) {
+    return
+  }
   focusedPlayer.value = id === game.partyYou || id === focusedPlayer.value ? null : id
   if (game.state === "summary") {
     fitSummary()
