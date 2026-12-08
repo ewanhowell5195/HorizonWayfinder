@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { MODE_NAMES } from "../lib/rules.js"
 import HudCompass from "./HudCompass.vue"
 
-const props = defineProps({ round: Number, count: Number, score: Number, heading: Number, hidden: Boolean, viewing: Boolean, clear: Boolean, mode: String, compass: Boolean, swapped: Boolean, faded: Boolean, time: { type: Number, default: null }, duel: Array })
+const props = defineProps({ round: Number, count: Number, score: Number, heading: Number, hidden: Boolean, viewing: Boolean, clear: Boolean, mode: String, compass: Boolean, swapped: Boolean, faded: Boolean, time: { type: Number, default: null }, duel: Array, rush: Object })
 
 const LOW_SECONDS = 10
 const emblem = computed(() => `/rounds/${(props.round - 1) % 5 + 1}.webp`)
@@ -82,7 +82,7 @@ onBeforeUnmount(() => {
     <Teleport to="#sphere-box" defer :disabled="!swapped">
       <HudCompass v-if="showsCompass" ref="compassView" :heading="heading" :boxed="swapped" :faded="faded" :placement="placement" :raised="clear" />
     </Teleport>
-    <div v-if="time !== null" class="round-timer caps" :class="[timerSpot, { low: time <= LOW_SECONDS, raised: clear && timerSpot === 'under' && placement === 'below' }]" :style="timerTop !== null ? { top: `${timerTop}px` } : null" role="timer" aria-label="Time left"><span :key="time">{{ clock }}</span></div>
+    <div v-if="time !== null" class="round-timer caps" :class="[timerSpot, { low: time <= LOW_SECONDS || rush, rush, raised: clear && timerSpot === 'under' && placement === 'below' }]" :style="timerTop !== null ? { top: `${timerTop}px` } : null" role="timer" aria-label="Time left"><span :key="time">{{ clock }}</span><strong v-if="rush?.name" class="rush-name">{{ rush.name }} guessed</strong></div>
   </div>
 </template>
 
@@ -212,6 +212,27 @@ onBeforeUnmount(() => {
 @keyframes tick {
   from {
     transform: scale(1.15);
+  }
+}
+
+.round-timer.rush {
+  animation: alarm 0.5s ease-out 2;
+}
+
+.rush-name {
+  position: absolute;
+  top: calc(50% + 38px);
+  left: 50%;
+  translate: -50% 0;
+  font-size: 16px;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  animation: alarm 0.5s ease-out 2;
+}
+
+@keyframes alarm {
+  40% {
+    scale: 1.3;
   }
 }
 

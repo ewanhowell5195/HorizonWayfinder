@@ -295,6 +295,14 @@ const duelPlayers = computed(() => {
     return { id, you: id === you, name: player?.name || state.names[id], colour: PARTY_COLOURS[player?.colour ?? state.colours[id]], health: state.health[id] }
   }).sort((a, b) => b.you - a.you)
 })
+const duelRush = computed(() => {
+  const state = party.state
+  if (!duelGame.value || state?.phase !== "round" || !state.game?.cutoff || state.game.index !== status.index - 1) {
+    return null
+  }
+  const first = state.players.find(player => player.id !== state.you && player.guessed && state.game.duel?.players.includes(player.id))
+  return { name: first?.name || null }
+})
 const boardState = computed(() => partyGame.value && party.state ? party.state : summary.value?.board || null)
 const partyLastRound = computed(() => Boolean(party.state?.game && (party.state.game.duel ? party.state.game.duel.winner : party.state.game.index + 1 >= party.state.game.count)))
 
@@ -2762,6 +2770,13 @@ function fitNarrowResult() {
 
 watch(partyBoard, board => board && fitNarrowResult())
 
+watch(() => party.state?.game?.cutoff, cutoff => {
+  if (cutoff && clock) {
+    clearTimeout(clock.timer)
+    tickClock()
+  }
+})
+
 function watchable() {
   return party.state?.players.find(player => player.id !== party.state.you && !player.left && !player.guessed)?.id || null
 }
@@ -2917,7 +2932,7 @@ onBeforeUnmount(() => {
     <PhotoSphere ref="sphere" :active="sphereActive" :boxed="swapView" :faded="swapFading" @heading="setHeading" @hold="value => holding = value" @frame="value => framed = value" />
   </Teleport>
   <div id="map-full" class="map-full" :class="{ shown: swapView }" :inert="Boolean(watching)"></div>
-  <GameHud :time="timeLeft" :round="status.index" :count="status.count" :score="status.total" :duel="duelPlayers" :heading="heading" :hidden="!isRound" :viewing="Boolean(viewing && !viewing.loading)" :clear="clearView" :mode="gameMode" :compass="gameRules.compass" :swapped="swapView" :faded="swapFading" />
+  <GameHud :time="timeLeft" :round="status.index" :count="status.count" :score="status.total" :duel="duelPlayers" :rush="duelRush" :heading="heading" :hidden="!isRound" :viewing="Boolean(viewing && !viewing.loading)" :clear="clearView" :mode="gameMode" :compass="gameRules.compass" :swapped="swapView" :faded="swapFading" />
   <GuessPanel :hidden="!isRound" :held="clearView" :has-guess="hasGuess" :swapped="swapView" :waiting="partyWaiting" :mirrored="Boolean(watching)" :open="Boolean(watched?.open)" @guess="submitGuess" @swap="toggleSwap" @open="value => panelOpen = value">
     <Teleport to="#map-full" defer :disabled="!swapView">
       <MapView ref="minimap" pickable pois scale modes :faded="swapFading" @pick="placeGuess" />
