@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers"
-import { DUEL_CUTOFF_MS, DUEL_HEALTH, DUEL_ROUNDS, LONG_COUNTDOWN_MS, MAX_PLAYERS, SHORT_COUNTDOWN_MS, cleanCode, cleanName, duelRound } from "../../src/lib/partyRules.js"
+import { DUEL_CUTOFF_MS, DUEL_HEALTH, DUEL_PERFECT_HEAL, DUEL_ROUNDS, LONG_COUNTDOWN_MS, MAX_PLAYERS, SHORT_COUNTDOWN_MS, cleanCode, cleanName, duelRound, perfectScore } from "../../src/lib/partyRules.js"
 
 const MAX_POINTS = 5000
 const INTRO_WAIT_MS = 30000
@@ -385,6 +385,7 @@ export class Party extends DurableObject {
     const leader = scores[first] > scores[second] ? first : scores[second] > scores[first] ? second : null
     const gap = Math.abs(scores[first] - scores[second])
     const health = Object.assign({}, duel.health)
+    const changes = { [first]: 0, [second]: 0 }
     let target = null
     let change = 0
     if (leader && heal) {
@@ -396,8 +397,16 @@ export class Party extends DurableObject {
       change = -gap * multiplier
       health[target] = Math.max(health[target] + change, 0)
     }
+    if (target) {
+      changes[target] = change
+    }
+    duel.players.filter(id => perfectScore(scores[id]) && health[id]).forEach(id => {
+      const bonus = Math.min(DUEL_PERFECT_HEAL, DUEL_HEALTH - health[id])
+      health[id] += bonus
+      changes[id] += bonus
+    })
     duel.health = health
-    duel.rounds[game.index] = { scores, heal, multiplier, target, change, health }
+    duel.rounds[game.index] = { scores, heal, multiplier, target, change, changes, health }
     if (!health[first] || !health[second]) {
       duel.winner = health[first] ? first : second
     }

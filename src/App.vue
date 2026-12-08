@@ -30,7 +30,7 @@ import DuelResults from "./components/DuelResults.vue"
 import SpectateBar from "./components/SpectateBar.vue"
 import PartyGuessed from "./components/PartyGuessed.vue"
 import { PARTY_COLOURS, createParty, joinParty, leaveParty, localTime, onParty, onPartyView, party, partyName, partyView, savedSeat, sendParty, setPartyAway, setPartyName } from "./lib/party.js"
-import { DUEL_ROUNDS, cleanCode, duelRound } from "./lib/partyRules.js"
+import { DUEL_HEAL_ROUND, DUEL_PERFECT_HEAL, DUEL_ROUNDS, cleanCode, duelRound } from "./lib/partyRules.js"
 import { MAX_POINTS, ROUNDS, distanceLabel, formatDistance, points, readStore, shuffle, wait, writeStore } from "./lib/game.js"
 import { cauldronFor, loadCard } from "./lib/cauldrons.js"
 import { answerMarker, devMarker, partyPin, pin } from "./lib/markers.js"
@@ -77,6 +77,8 @@ const RECENT = "recentRounds"
 const RECENT_GAMES = 2
 const SPREAD_METRES = 1500
 const NEAR_WEIGHT = 0.1
+const HEAL_DEFAULT_DIFFICULTY = 5
+const HEAL_BIAS = 2
 const BEST_GUESSES = "bestGuesses"
 const MISSED = { "Wrong game": "You guessed the wrong game", "Too far away": "Your guess was too far away", "Out of time": "You ran out of time" }
 const ATLAS_RADIUS_METRES = 400
@@ -322,6 +324,7 @@ let paused = null
 let introRunning = false
 let beginRound = null
 let partyGo = null
+let settingsTurn = 0
 let partyStarting = null
 let skipCountdown = null
 let swallowClick = false
@@ -614,7 +617,7 @@ function growRounds() {
 
 function duelNote(number) {
   const { heal, multiplier } = duelRound(number)
-  return heal ? "Healing round. The better guess wins back the difference in health." : multiplier > 1 ? `Damage ×${multiplier} this round. The lower score loses the difference.` : "The lower score loses the difference in health."
+  return heal ? "Healing round. The better guess wins back the difference in health." : multiplier > 1 ? `Damage ×${multiplier} this round. The lower score loses the difference.` : `The lower score loses the difference in health. A perfect ${MAX_POINTS.toLocaleString()} heals ${DUEL_PERFECT_HEAL}.`
 }
 
 function setDuelState(state) {
@@ -1202,11 +1205,35 @@ function applyParty(state) {
   }
 }
 
-function sendPartySettings() {
-  if (!isPartyHost.value || party.state?.phase !== "lobby" || party.state.countdown || !choices.value.length) {
+function canSendSettings() {
+  return isPartyHost.value && party.state?.phase === "lobby" && !party.state.countdown && choices.value.length
+}
+
+function hardenHealRound(rounds, scores) {
+  const slot = DUEL_HEAL_ROUND - 1
+  if (rounds.length <= slot) {
     return
   }
+  const weights = rounds.map(round => (scores[round.name]?.difficulty ?? HEAL_DEFAULT_DIFFICULTY) ** HEAL_BIAS)
+  let roll = Math.random() * weights.reduce((sum, weight) => sum + weight, 0)
+  const pick = Math.max(weights.findIndex(weight => (roll -= weight) < 0), 0)
+  const swap = rounds[slot]
+  rounds[slot] = rounds[pick]
+  rounds[pick] = swap
+}
+
+async function sendPartySettings() {
+  if (!canSendSettings()) {
+    return
+  }
+  const turn = ++settingsTurn
   const picked = pickRounds(choices.value, partyDuel.value ? DUEL_ROUNDS : ROUNDS).map(round => Object.assign({}, round, { view: viewCode(pickView(viewRanges[round.name], Math.random)) }))
+  if (partyDuel.value) {
+    hardenHealRound(picked, await loadScores())
+    if (turn !== settingsTurn || !canSendSettings()) {
+      return
+    }
+  }
   const modeName = modeOf(rules.value)
   sendParty({ type: "settings", settings: { seed: encodeSeed({ rules: rules.value, rounds: picked, time: partyTime.value }), time: partyTime.value, count: picked.length, duel: partyDuel.value, mode: modeName, games: chosenGames.value, label: `${GAME_NAMES[chosenGames.value]}, ${MODE_NAMES[modeName]}` } })
 }

@@ -1,3 +1,5 @@
+import { MAX_POINTS } from "./game.js"
+
 export const CODE_LETTERS = "BCDFGHJKLMNPQRSTVWXZ"
 export const CODE_LENGTH = 4
 export const MAX_PLAYERS = 4
@@ -8,9 +10,15 @@ export const DUEL_HEALTH = 6000
 export const DUEL_HEAL_ROUND = 5
 export const DUEL_ROUNDS = 40
 export const DUEL_CUTOFF_MS = 15000
+export const DUEL_STEP_ROUNDS = 5
+export const DUEL_PERFECT_HEAL = 100
 
 export function duelRound(number) {
-  return { heal: number === DUEL_HEAL_ROUND, multiplier: number <= DUEL_HEAL_ROUND ? 1 : number - DUEL_HEAL_ROUND + 1 }
+  return { heal: number === DUEL_HEAL_ROUND, multiplier: Math.ceil(number / DUEL_STEP_ROUNDS) }
+}
+
+export function perfectScore(score) {
+  return score >= MAX_POINTS
 }
 
 export function cleanCode(text) {

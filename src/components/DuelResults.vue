@@ -46,8 +46,8 @@
 
   const lines = computed(() => fighters.value.map(player => ({ player, points: Array.from({ length: played.value + 1 }, (_, n) => `${x(n).toFixed(1)},${y(healthAt(player.id, n)).toFixed(1)}`).join(" ") })))
   const rows = computed(() => props.duel.rounds.map((outcome, n) => {
-    const target = outcome && fighters.value.find(player => player.id === outcome.target)
-    return { n, outcome, scores: fighters.value.map(player => ({ player, score: outcome?.scores[player.id] ?? 0, detail: rowDetail(n, player.id) })), target }
+    const changes = fighters.value.map(player => ({ player, change: outcome?.changes ? outcome.changes[player.id] : outcome?.target === player.id ? outcome.change : 0 })).filter(item => item.change)
+    return { n, outcome, scores: fighters.value.map(player => ({ player, score: outcome?.scores[player.id] ?? 0, detail: rowDetail(n, player.id) })), changes }
   }))
 
   function room() {
@@ -78,7 +78,7 @@
         <button type="button" :title="`Show round ${row.n + 1} on the map`" @click="emit('view', row.n)">
           <span class="number">{{ row.n + 1 }}</span>
           <span class="scores"><span v-for="score in row.scores" :key="score.player.id" class="score"><strong :style="{ color: score.player.colour }">{{ score.score.toLocaleString() }}</strong><small>{{ score.detail }}</small></span></span>
-          <span v-if="row.outcome?.change" class="change" :class="{ healed: row.outcome.change > 0 }" :style="{ '--party': row.target?.colour }"><i class="swatch"></i>{{ row.outcome.change > 0 ? "+" : "" }}{{ row.outcome.change.toLocaleString() }}</span>
+          <span v-if="row.changes.length" class="changes"><span v-for="item in row.changes" :key="item.player.id" class="change" :class="{ healed: item.change > 0 }" :style="{ '--party': item.player.colour }"><i class="swatch"></i>{{ item.change > 0 ? "+" : "" }}{{ item.change.toLocaleString() }}</span></span>
           <span v-else class="change none">No damage</span>
         </button>
       </li>
@@ -226,6 +226,12 @@
   .score small {
     font-size: 11px;
     color: var(--muted);
+  }
+
+  .changes {
+    display: grid;
+    justify-items: end;
+    gap: 2px;
   }
 
   .change {

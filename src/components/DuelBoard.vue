@@ -31,7 +31,7 @@
     const player = props.state.players.find(entry => entry.id === id)
     const entry = props.state.game?.results[props.round]?.[id] || null
     const after = outcome.value?.health[id] ?? props.duel.health[id]
-    const change = outcome.value?.target === id ? outcome.value.change : 0
+    const change = outcome.value?.changes ? outcome.value.changes[id] : outcome.value?.target === id ? outcome.value.change : 0
     return { id, player, you: id === props.state.you, entry, score: outcome.value?.scores[id] ?? entry?.score ?? 0, detail: entry ? distanceLabel(entry) : "No guess", before: before.value[id], after, change, focusable: Boolean(entry?.guess) || id === props.state.you }
   }).sort((a, b) => b.you - a.you))
   const kind = computed(() => duelRound(props.round + 1))
