@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from "vue"
 import { timeLabel } from "../lib/rules.js"
-import { MAX_PLAYERS, NAME_LENGTH, cleanCode } from "../lib/partyRules.js"
+import { MAX_PLAYERS, MIN_PLAYERS, NAME_LENGTH, cleanCode } from "../lib/partyRules.js"
 import { PARTY_COLOURS, notReady, party } from "../lib/party.js"
 import ArrowIcon from "./ArrowIcon.vue"
 import MenuScreen from "./MenuScreen.vue"
@@ -30,6 +30,7 @@ const link = computed(() => props.code ? `${location.origin}/party/${props.code}
 const present = computed(() => props.state ? props.state.players.filter(player => !player.left) : [])
 const waitingOn = computed(() => present.value.filter(player => player.id !== props.state.host && !player.ready))
 const duelBlocked = computed(() => Boolean(props.state?.settings?.duel && present.value.length !== 2))
+const alone = computed(() => present.value.length < MIN_PLAYERS)
 const gameLabel = computed(() => props.state?.settings ? `${props.state.settings.duel ? "Duel, " : ""}${props.state.settings.label}` : "")
 
 watch(() => props.name, value => nameText.value = value || "")
@@ -184,14 +185,14 @@ onBeforeUnmount(() => {
       </div>
       <div v-else class="controls rise" style="--i: 9">
         <template v-if="isHost">
-          <button v-if="!state.countdown" class="action" type="button" :disabled="!ready || !state.settings || !available || duelBlocked" @click="emit('start')">Start<ArrowIcon /></button>
+          <button v-if="!state.countdown" class="action" type="button" :disabled="!ready || !state.settings || !available || duelBlocked || alone" @click="emit('start')">Start<ArrowIcon /></button>
           <button v-else class="action secondary" type="button" @click="emit('cancel')">Cancel</button>
         </template>
         <button v-else class="action" :class="{ secondary: you?.ready }" type="button" :disabled="Boolean(state.countdown && you?.ready)" @click="emit('ready', !you?.ready)"><template v-if="you?.ready">Ready<svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12.5 5 5L20 6.5" /></svg></template><template v-else>I'm ready</template></button>
         <div class="meta">
           <strong v-if="countdown !== null">Starting in {{ countdown }}</strong>
           <strong v-else-if="duelBlocked">A duel needs exactly 2 players</strong>
-          <strong v-else-if="isHost">{{ waitingOn.length ? notReady(waitingOn) : present.length > 1 ? "Everyone is ready" : "Waiting for players" }}</strong>
+          <strong v-else-if="isHost">{{ waitingOn.length ? notReady(waitingOn) : alone ? "Waiting for players" : "Everyone is ready" }}</strong>
           <strong v-else>Waiting for the host</strong>
           <span v-if="state.settings?.duel">Duel, {{ timeLabel(state.settings.time) }} rounds</span>
           <span v-else>{{ state.settings ? `${state.settings.count} rounds, ${timeLabel(state.settings.time)} each` : "" }}</span>

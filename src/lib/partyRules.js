@@ -3,6 +3,7 @@ import { MAX_POINTS } from "./game.js"
 export const CODE_LETTERS = "BCDFGHJKLMNPQRSTVWXZ"
 export const CODE_LENGTH = 4
 export const MAX_PLAYERS = 4
+export const MIN_PLAYERS = 2
 export const NAME_LENGTH = 16
 export const LONG_COUNTDOWN_MS = 60000
 export const SHORT_COUNTDOWN_MS = 5000

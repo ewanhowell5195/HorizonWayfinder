@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers"
-import { DUEL_CUTOFF_MS, DUEL_HEALTH, DUEL_PERFECT_HEAL, DUEL_ROUNDS, LONG_COUNTDOWN_MS, MAX_PLAYERS, SHORT_COUNTDOWN_MS, cleanCode, cleanName, duelRound, perfectScore } from "../../src/lib/partyRules.js"
+import { DUEL_CUTOFF_MS, DUEL_HEALTH, DUEL_PERFECT_HEAL, DUEL_ROUNDS, LONG_COUNTDOWN_MS, MAX_PLAYERS, MIN_PLAYERS, SHORT_COUNTDOWN_MS, cleanCode, cleanName, duelRound, perfectScore } from "../../src/lib/partyRules.js"
 
 const MAX_POINTS = 5000
 const INTRO_WAIT_MS = 30000
@@ -224,7 +224,7 @@ export class Party extends DurableObject {
       if (message.on || !room.countdown) {
         player.ready = Boolean(message.on)
       }
-    } else if (message.type === "start" && host && waiting && !room.countdown && (room.phase !== "lobby" || room.settings)) {
+    } else if (message.type === "start" && host && waiting && !room.countdown && (room.phase !== "lobby" || (room.settings && this.active().length >= MIN_PLAYERS))) {
       player.ready = true
       room.countdown = { endsAt: Date.now() + LONG_COUNTDOWN_MS, ms: LONG_COUNTDOWN_MS }
     } else if (message.type === "cancel" && host && room.countdown) {
@@ -445,7 +445,7 @@ export class Party extends DurableObject {
     if (room.phase === "lobby") {
       const { seed, time, count, duel } = room.settings
       const active = this.active()
-      if (duel && active.length !== 2) {
+      if (active.length < MIN_PLAYERS || (duel && active.length !== 2)) {
         return
       }
       room.game = { seed, time, count, index: 0, results: [{}], introAt: now, startedAt: null, cutoff: null, duel: duel ? { players: active.map(player => player.id), names: Object.fromEntries(active.map(player => [player.id, player.name])), colours: Object.fromEntries(active.map(player => [player.id, player.colour])), health: Object.fromEntries(active.map(player => [player.id, DUEL_HEALTH])), rounds: [], winner: null, forfeit: null } : null }
