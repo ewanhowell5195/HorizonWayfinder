@@ -1517,6 +1517,7 @@ async function resultsSnapshot() {
   await loadMaps()
   const results = rounds.map((round, n) => scoreGuess(round, guesses[n], fullRules(seed.rules)).entry)
   const played = Boolean(day && dailyResults.value[day]) || rounds.every(round => found.value.has(round.name))
+  const own = day ? dailyResults.value[day]?.g === params.get("g") : played
   const revealed = readJson(REVEALED_GAMES) || []
   return {
     gated: !played && !revealed.includes(revealKey(day, seed.code)),
@@ -1534,7 +1535,7 @@ async function resultsSnapshot() {
     seconds: decodeSeconds(params.get("t")),
     daily: day,
     dailyScored: false,
-    shared: !played,
+    shared: !own,
     rounds: rounds.map(({ name, game: which, x, y, z, view }) => ({ name, game: which, x, y, z, view }))
   }
 }
