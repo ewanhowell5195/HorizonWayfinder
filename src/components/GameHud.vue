@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { MODE_NAMES } from "../lib/rules.js"
 import HudCompass from "./HudCompass.vue"
 
-const props = defineProps({ round: Number, count: Number, score: Number, heading: Number, hidden: Boolean, viewing: Boolean, clear: Boolean, mode: String, compass: Boolean, swapped: Boolean, faded: Boolean, time: { type: Number, default: null }, duel: Array, rush: Object })
+const props = defineProps({ round: Number, count: Number, score: Number, heading: Number, hidden: Boolean, viewing: Boolean, clear: Boolean, mode: String, compass: Boolean, swapped: Boolean, faded: Boolean, time: { type: Number, default: null }, duel: Array, rush: Object, stake: Object })
 
 const LOW_SECONDS = 10
 const emblem = computed(() => `/rounds/${(props.round - 1) % 5 + 1}.webp`)
@@ -75,6 +75,7 @@ onBeforeUnmount(() => {
       <div class="stat"><span>Round</span><strong>{{ round }}<template v-if="count"> / {{ count }}</template></strong></div>
       <template v-if="duel">
         <div v-for="player in duel" :key="player.id" class="stat health" :style="{ '--party': player.colour }"><span>{{ player.you ? "You" : player.name }}</span><strong>{{ player.health.toLocaleString() }}</strong></div>
+        <div v-if="stake" class="stat"><span>{{ stake.heal ? "Round" : "Damage" }}</span><strong class="stake" :class="{ heal: stake.heal }">{{ stake.heal ? "Heal" : `×${stake.multiplier}` }}</strong></div>
       </template>
       <div v-else class="stat"><span>Score</span><strong>{{ score.toLocaleString() }}</strong></div>
       <div v-if="mode !== 'normal'" class="stat mode-stat"><span>Mode</span><strong class="mode">{{ MODE_NAMES[mode] }}</strong></div>
@@ -165,8 +166,12 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.stat .mode {
+.stat .mode, .stake {
   color: var(--accent);
+}
+
+.stake.heal {
+  color: #62d26f;
 }
 
 .round-timer {

@@ -297,6 +297,7 @@ const duelPlayers = computed(() => {
     return { id, you: id === you, name: player?.name || state.names[id], colour: PARTY_COLOURS[player?.colour ?? state.colours[id]], health: state.health[id] }
   }).sort((a, b) => b.you - a.you)
 })
+const duelStake = computed(() => duelGame.value && status.index ? duelRound(status.index) : null)
 const duelRush = computed(() => {
   const state = party.state
   if (!duelGame.value || state?.phase !== "round" || !state.game?.cutoff || state.game.index !== status.index - 1) {
@@ -2959,7 +2960,7 @@ onBeforeUnmount(() => {
     <PhotoSphere ref="sphere" :active="sphereActive" :boxed="swapView" :faded="swapFading" @heading="setHeading" @hold="value => holding = value" @frame="value => framed = value" />
   </Teleport>
   <div id="map-full" class="map-full" :class="{ shown: swapView }" :inert="Boolean(watching)"></div>
-  <GameHud :time="timeLeft" :round="status.index" :count="status.count" :score="status.total" :duel="duelPlayers" :rush="duelRush" :heading="heading" :hidden="!isRound" :viewing="Boolean(viewing && !viewing.loading)" :clear="clearView" :mode="gameMode" :compass="gameRules.compass" :swapped="swapView" :faded="swapFading" />
+  <GameHud :time="timeLeft" :round="status.index" :count="status.count" :score="status.total" :duel="duelPlayers" :rush="duelRush" :stake="duelStake" :heading="heading" :hidden="!isRound" :viewing="Boolean(viewing && !viewing.loading)" :clear="clearView" :mode="gameMode" :compass="gameRules.compass" :swapped="swapView" :faded="swapFading" />
   <GuessPanel :hidden="!isRound" :held="clearView" :has-guess="hasGuess" :swapped="swapView" :waiting="partyWaiting" :mirrored="Boolean(watching)" :open="Boolean(watched?.open)" @guess="submitGuess" @swap="toggleSwap" @open="value => panelOpen = value">
     <Teleport to="#map-full" defer :disabled="!swapView">
       <MapView ref="minimap" pickable pois scale modes :faded="swapFading" @pick="placeGuess" />
@@ -3024,7 +3025,7 @@ onBeforeUnmount(() => {
   <DailyScreen :visible="isMenu && !challenge && dailyPage" back @back="goBack" :ready="canPlay" :mode="dailyMode" :unplayed="dailyUnplayed" :today="dailyMode === 'hard' ? hardDaily : daily" :focus="dailyFocus" :results="dailyResults" :progress="dailyProgress" :finished="dailyFinished" :history="dailyHistory[dailyMode]" :other-history="dailyHistory[dailyMode === 'hard' ? 'normal' : 'hard']" :now="clockNow" :max="ROUNDS * MAX_POINTS" @mode="setDailyMode" @play="playDaily(dailyMode === 'hard')" @replay="row => startDaily(row.day, row.seed)" @open="openDaily" @today="goTo('daily')" @results="openDailyResults" />
   <SetupScreen :visible="isMenu && !challenge && setup && !(customising && phone)" back @back="goBack" :ready="canPlay" :scored="scored" :available="choices.length" :rounds="roundCount" :games="chosenGames" :mode="mode" :custom-rules="customRules" :best="best" :last="last" :average="average" :phone="phone" :time="partySetup ? partyTime : timeLimit" :default-time="partySetup ? DEFAULT_PARTY_TIME : DEFAULT_TIME" :limits="partySetup ? PARTY_LIMITS : TIME_LIMITS" :party="partySetup" @start="finishSetup" @mode="setMode" @rule="setRule" @reset-rules="resetRules" @time="value => partySetup ? setPartyTime(value) : setTimeLimit(value)" @customise="goTo('customise')" />
   <CustomiseScreen :visible="isMenu && !challenge && setup && customising && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :rounds="roundCount" :custom-rules="customRules" :party="partySetup" @start="finishSetup" @rule="setRule" />
-  <RoundIntro :visible="intro" :number="status.index" :count="status.count" :progress="status.progress" :label="status.label" :tip="status.tip" :mode="gameMode" :time="gameTime" :countdown="status.countdown" :steps="COUNTDOWN" :waiting="status.waiting" :held="status.held" :tip-label="duelGame ? 'Duel' : 'Tip'" @begin="startHeld" />
+  <RoundIntro :visible="intro" :number="status.index" :count="status.count" :progress="status.progress" :label="status.label" :tip="status.tip" :mode="gameMode" :time="gameTime" :countdown="status.countdown" :steps="COUNTDOWN" :waiting="status.waiting" :held="status.held" :tip-label="duelGame ? 'Duel' : 'Tip'" :stake="duelStake" @begin="startHeld" />
 </template>
 
 <style scoped>
