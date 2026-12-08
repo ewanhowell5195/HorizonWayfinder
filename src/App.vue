@@ -1275,7 +1275,7 @@ function savedGame(params) {
   }
 }
 
-async function restoreGame(saved, { smooth = false } = {}) {
+async function restoreGame(saved, { smooth = false, instant = false } = {}) {
   if (saved.rounds.some(round => !Number.isInteger(round.view))) {
     await loadPool()
     saved = Object.assign({}, saved, { rounds: saved.rounds.map(round => Number.isInteger(round.view) ? round : Object.assign({}, round, { view: viewCode(pickView(viewRanges[round.name], seededRandom(round.code))) })) })
@@ -1331,7 +1331,7 @@ async function restoreGame(saved, { smooth = false } = {}) {
   if (game.state === "result") {
     await showResult(game.results[game.index], true)
   } else {
-    await showSummary(false)
+    await showSummary(false, !instant)
   }
 }
 
@@ -1539,7 +1539,7 @@ async function resultsSnapshot() {
   }
 }
 
-async function openResults() {
+async function openResults({ instant = false } = {}) {
   const token = ++resultsToken
   challenge.value = null
   setup.value = false
@@ -1576,7 +1576,7 @@ async function openResults() {
     resultsGate.value = snapshot
     return
   }
-  restoreGame(snapshot)
+  restoreGame(snapshot, { instant })
 }
 
 function revealKey(day, seed) {
@@ -1794,12 +1794,12 @@ function toggleFocusView() {
   }
 }
 
-async function showSummary(record = true) {
+async function showSummary(record = true, animate = true) {
   game.state = "summary"
   saveGame()
   focusedRound.value = null
   resultsCollapsed.value = false
-  drawSummary(true)
+  drawSummary(animate)
   if (record && modeOf(game.rules) !== "custom") {
     const key = name => scoreKey(name, modeOf(game.rules), game.games, game.time)
     writeStore(key("lastScore"), game.total)
@@ -1812,7 +1812,7 @@ async function showSummary(record = true) {
     writeStore(key("scoreSum"), (storedScore(key("scoreSum")) || 0) + game.total)
     refreshScores()
   }
-  summary.value = { seed: game.seed, total: game.total, max: game.rounds.length * MAX_POINTS, results: game.results.map(entry => ({ distance: distanceLabel(entry), score: entry.score })), time: Number.isFinite(totalSeconds(game)) ? clockLabel(totalSeconds(game)) : null, animate: true, settled: false, daily: null, share: null, shared: Boolean(game.shared) }
+  summary.value = { seed: game.seed, total: game.total, max: game.rounds.length * MAX_POINTS, results: game.results.map(entry => ({ distance: distanceLabel(entry), score: entry.score })), time: Number.isFinite(totalSeconds(game)) ? clockLabel(totalSeconds(game)) : null, animate, settled: false, daily: null, share: null, shared: Boolean(game.shared) }
   replaceScreen("results", resultsUrl(game))
   summary.value.share = { results: location.origin + resultsUrl(game), challenge: game.daily ? `${location.origin}${import.meta.env.BASE_URL}${dailyPath(game.daily, game.total)}` : seedLink(game.seed, game.total) }
   if (game.daily) {
@@ -2132,7 +2132,7 @@ onMounted(async () => {
   if (resumable) {
     restoreGame(resumable)
   } else if (resultsLink) {
-    openResults()
+    openResults({ instant: performance.getEntriesByType("navigation")[0]?.type === "reload" })
   }
   await firstSlide.catch(() => {})
   await wait(MAP_DELAY_MS)
