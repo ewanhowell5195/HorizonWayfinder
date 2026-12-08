@@ -26,6 +26,7 @@ import PartyScreen from "./components/PartyScreen.vue"
 import PlayScreen from "./components/PlayScreen.vue"
 import PartyBoard from "./components/PartyBoard.vue"
 import SpectateBar from "./components/SpectateBar.vue"
+import PartyGuessed from "./components/PartyGuessed.vue"
 import { PARTY_COLOURS, createParty, joinParty, leaveParty, localTime, onParty, onPartyView, party, partyName, partyView, savedSeat, sendParty, setPartyAway, setPartyName } from "./lib/party.js"
 import { cleanCode } from "./lib/partyRules.js"
 import { MAX_POINTS, ROUNDS, distanceLabel, formatDistance, points, readStore, shuffle, wait, writeStore } from "./lib/game.js"
@@ -2811,6 +2812,7 @@ onBeforeUnmount(() => {
     </Teleport>
   </GuessPanel>
   <SpectateBar v-if="partyGame && party.state" :players="party.state.players" :you="party.state.you" :watching="watching" :shown="spectating && !clearView" @watch="watchPlayer" />
+  <PartyGuessed v-if="partyGame && party.state" :players="party.state.players" :you="party.state.you" :shown="isRound && !intro && party.state.phase === `round` && !clearView" />
   <button class="icon-button bars-toggle" :class="{ shown: isRound && framed && !swapView, 'out-of-view': clearView }" type="button" :title="barsTitle" :aria-label="barsTitle" @click="toggleBars">
     <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">
       <path v-if="bars" d="M1.5 5.5v-3h3M11.5 2.5h3v3M14.5 10.5v3h-3M4.5 13.5h-3v-3" />
