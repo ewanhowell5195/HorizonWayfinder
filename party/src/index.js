@@ -314,8 +314,12 @@ export class Party extends DurableObject {
       return
     }
     if (room.countdown) {
-      if (active.every(player => player.ready) && room.countdown.endsAt - now > SHORT_COUNTDOWN_MS) {
-        room.countdown = { endsAt: now + SHORT_COUNTDOWN_MS, ms: SHORT_COUNTDOWN_MS }
+      if (active.every(player => player.ready)) {
+        if (room.phase === "result") {
+          room.countdown.endsAt = now
+        } else if (room.countdown.endsAt - now > SHORT_COUNTDOWN_MS) {
+          room.countdown = { endsAt: now + SHORT_COUNTDOWN_MS, ms: SHORT_COUNTDOWN_MS }
+        }
       }
       if (now >= room.countdown.endsAt) {
         room.countdown = null
