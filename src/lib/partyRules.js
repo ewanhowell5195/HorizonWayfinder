@@ -14,7 +14,7 @@ export const DUEL_STEP_ROUNDS = 5
 export const DUEL_PERFECT_HEAL = 100
 
 export function duelRound(number) {
-  return { heal: number === DUEL_HEAL_ROUND, multiplier: Math.ceil(number / DUEL_STEP_ROUNDS) }
+  return { heal: number === DUEL_HEAL_ROUND, multiplier: 2 ** (Math.ceil(number / DUEL_STEP_ROUNDS) - 1) }
 }
 
 export function perfectScore(score) {
