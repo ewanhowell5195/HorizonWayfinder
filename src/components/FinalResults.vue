@@ -130,6 +130,13 @@ watch(() => props.collapsed, collapsed => {
   }
 })
 
+watch(() => props.results, () => {
+  if (docked.value) {
+    settleRows(props.results.length)
+    pulse.value = 0
+  }
+})
+
 
 onMounted(() => {
   measure()

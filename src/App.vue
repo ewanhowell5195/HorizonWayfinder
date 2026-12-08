@@ -983,6 +983,17 @@ function focusPoints(n) {
   return [entry?.guess, game.results[n].answer].filter(Boolean)
 }
 
+const summaryShown = computed(() => {
+  const id = focusedPlayer.value
+  if (!summary.value || !id || !game?.partyRounds) {
+    return summary.value
+  }
+  const entries = game.rounds.map((_, n) => game.partyRounds[n]?.[id] || null)
+  const total = entries.reduce((sum, entry) => sum + (entry?.score || 0), 0)
+  const seconds = entries.every(entry => typeof entry?.seconds === "number") ? entries.reduce((sum, entry) => sum + entry.seconds, 0) : null
+  return Object.assign({}, summary.value, { total, results: entries.map(entry => entry ? { distance: distanceLabel(entry), score: entry.score } : { distance: "No guess", score: 0 }), time: seconds === null ? null : clockLabel(seconds), share: null, daily: null })
+})
+
 function focusPlayer(id) {
   if (!game?.party || (game.state !== "result" && game.state !== "summary")) {
     return
@@ -993,7 +1004,7 @@ function focusPlayer(id) {
   }
   focusedPlayer.value = id === game.partyYou || id === focusedPlayer.value ? null : id
   if (game.state === "summary") {
-    fitSummary()
+    nextTick(fitSummary)
     return
   }
   finishReveal(true)
@@ -2821,7 +2832,7 @@ onBeforeUnmount(() => {
   </Transition>
   <ResultsGate v-if="resultsGate" @show="showSharedResults" @play="playSharedFirst" />
   <Transition name="card">
-    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summary.results" :total="summary.total" :time="summary.time" :max="summary.max" :mode="gameMode" :share="summary.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summary.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults">
+    <FinalResults v-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summaryShown.results" :total="summaryShown.total" :time="summaryShown.time" :max="summary.max" :mode="gameMode" :share="summaryShown.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summaryShown.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults">
       <button type="button" :disabled="Boolean(party.state) && !isPartyHost && party.state.phase !== 'lobby'" @click="backToParty">{{ party.state && !isPartyHost && party.state.phase !== "lobby" ? "Waiting for the host" : "Back to party" }}</button>
     </FinalResults>
   </Transition>
