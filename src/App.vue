@@ -2255,7 +2255,7 @@ async function showResult(entry, animate = false) {
     lines[0].style.stroke = mine
   }
   focusedPlayer.value = null
-  result.value = { key: game.index, card: cauldronFor(game.index + 1), score: entry.score, shown: animate ? 0 : entry.score, distance: distanceLabel(entry), miss: Boolean(entry.miss), lastRound: game.duel ? Boolean(game.duelState?.winner) : game.index + 1 >= game.rounds.length, docked: !animate, animate }
+  result.value = { key: game.index, card: cauldronFor(game.index + 1), score: entry.score, shown: animate ? 0 : entry.score, progress: animate ? 0 : 1, distance: distanceLabel(entry), miss: Boolean(entry.miss), lastRound: game.duel ? Boolean(game.duelState?.winner) : game.index + 1 >= game.rounds.length, docked: !animate, animate }
   phase.value = "result"
   await nextTick()
   const points = [entry.guess, entry.answer].filter(Boolean)
@@ -2282,6 +2282,7 @@ function playReveal(entry, points, room) {
     const t = Math.min(Math.max((now - begin - REVEAL_COUNT_DELAY_MS) / REVEAL_COUNT_MS, 0), 1)
     const eased = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2
     result.value.shown = Math.round(entry.score * eased)
+    result.value.progress = eased
     bigmap.value.setLineProgress(eased)
     if (t >= 1) {
       revealAnswer(current)
@@ -2330,6 +2331,7 @@ function finishReveal(skipped) {
   stopReveal()
   revealAnswer(current, !skipped)
   result.value.shown = current.entry.score
+  result.value.progress = 1
   result.value.docked = true
   bigmap.value.setLineProgress(1)
   if (skipped) {
@@ -3015,8 +3017,8 @@ onBeforeUnmount(() => {
     <ScoreReveal v-if="phase === `result` && result" ref="resultCard" :class="{ held: mapWaiting }" :key="result.key" :card="result.card" :score="result.shown" :distance="result.distance" :miss="result.miss" :last-round="result.lastRound" :docked="result.docked" :animate="result.animate" :snapped="Boolean(result.snapped)" :viewing="Boolean(viewing)" :party="partyGame ? party.state : null" @next="next" @view="viewResult" @back="leaveView" @ready="on => sendParty({ type: 'ready', on })" @start="sendParty({ type: 'start' })" @cancel="sendParty({ type: 'cancel' })" />
   </Transition>
   <Transition name="card">
-    <DuelBoard v-if="duelGame && duelView && partyGame && party.state && phase === `result` && result && !viewing" ref="partyBoard" :key="result.key" class="party-slot result" :class="{ held: mapWaiting }" :state="party.state" :duel="duelView" :round="result.key" :ticks="!partyLastRound && party.state.phase === `result`" :focused="focusedPlayer" :animate="result.animate && !result.docked" :skipped="Boolean(result.snapped)" @focus="focusPlayer" @docked="fitNarrowResult" />
-    <PartyBoard v-else-if="!duelGame && boardState && ((phase === `result` && result && partyGame) || (phase === `summary` && summary)) && !viewing" ref="partyBoard" class="party-slot" :class="{ held: mapWaiting, summary: phase === `summary`, result: phase === `result` }" :state="boardState" :round="phase === `result` ? result.key : null" :ticks="phase === `result` && !partyLastRound && boardState.phase === `result`" :focused="focusedPlayer || boardState.lead" @focus="focusPlayer" />
+    <DuelBoard v-if="duelGame && duelView && partyGame && party.state && phase === `result` && result && !viewing" ref="partyBoard" :key="result.key" class="party-slot result" :class="{ held: mapWaiting }" :state="party.state" :duel="duelView" :round="result.key" :ticks="!partyLastRound && party.state.phase === `result`" :focused="focusedPlayer" :animate="result.animate && !result.docked" :skipped="Boolean(result.snapped)" :progress="result.progress" @focus="focusPlayer" @docked="fitNarrowResult" />
+    <PartyBoard v-else-if="!duelGame && boardState && ((phase === `result` && result && partyGame) || (phase === `summary` && summary)) && !viewing" ref="partyBoard" class="party-slot" :class="{ held: mapWaiting, summary: phase === `summary`, result: phase === `result` }" :state="boardState" :round="phase === `result` ? result.key : null" :ticks="phase === `result` && !partyLastRound && boardState.phase === `result`" :focused="focusedPlayer || boardState.lead" :progress="phase === `result` && result ? result.progress : 1" @focus="focusPlayer" />
   </Transition>
   <ResultsGate v-if="resultsGate" @show="showSharedResults" @play="playSharedFirst" />
   <Transition name="card">
