@@ -2255,7 +2255,7 @@ async function showResult(entry, animate = false) {
     lines[0].style.stroke = mine
   }
   focusedPlayer.value = null
-  result.value = { key: game.index, card: cauldronFor(game.index + 1), score: entry.score, shown: animate ? 0 : entry.score, progress: animate ? 0 : 1, distance: distanceLabel(entry), miss: Boolean(entry.miss), lastRound: game.duel ? Boolean(game.duelState?.winner) : game.index + 1 >= game.rounds.length, docked: !animate, animate }
+  result.value = { key: game.index, card: cauldronFor(game.index + 1), score: entry.score, shown: animate ? 0 : entry.score, progress: animate ? 0 : 1, distance: distanceLabel(entry), time: typeof entry.seconds === "number" ? clockLabel(entry.seconds) : null, miss: Boolean(entry.miss), lastRound: game.duel ? Boolean(game.duelState?.winner) : game.index + 1 >= game.rounds.length, docked: !animate, animate }
   phase.value = "result"
   await nextTick()
   const points = [entry.guess, entry.answer].filter(Boolean)
@@ -3014,7 +3014,7 @@ onBeforeUnmount(() => {
     <LoadingEmblem :key="loadingKey" />
   </div>
   <Transition name="card">
-    <ScoreReveal v-if="phase === `result` && result" ref="resultCard" :class="{ held: mapWaiting }" :key="result.key" :card="result.card" :score="result.shown" :distance="result.distance" :miss="result.miss" :last-round="result.lastRound" :docked="result.docked" :animate="result.animate" :snapped="Boolean(result.snapped)" :viewing="Boolean(viewing)" :party="partyGame ? party.state : null" @next="next" @view="viewResult" @back="leaveView" @ready="on => sendParty({ type: 'ready', on })" @start="sendParty({ type: 'start' })" @cancel="sendParty({ type: 'cancel' })" />
+    <ScoreReveal v-if="phase === `result` && result" ref="resultCard" :class="{ held: mapWaiting }" :key="result.key" :card="result.card" :score="result.shown" :distance="result.distance" :time="result.time" :miss="result.miss" :last-round="result.lastRound" :docked="result.docked" :animate="result.animate" :snapped="Boolean(result.snapped)" :viewing="Boolean(viewing)" :party="partyGame ? party.state : null" @next="next" @view="viewResult" @back="leaveView" @ready="on => sendParty({ type: 'ready', on })" @start="sendParty({ type: 'start' })" @cancel="sendParty({ type: 'cancel' })" />
   </Transition>
   <Transition name="card">
     <DuelBoard v-if="duelGame && duelView && partyGame && party.state && phase === `result` && result && !viewing" ref="partyBoard" :key="result.key" class="party-slot result" :class="{ held: mapWaiting }" :state="party.state" :duel="duelView" :round="result.key" :ticks="!partyLastRound && party.state.phase === `result`" :focused="focusedPlayer" :animate="result.animate && !result.docked" :skipped="Boolean(result.snapped)" :progress="result.progress" @focus="focusPlayer" @docked="fitNarrowResult" />

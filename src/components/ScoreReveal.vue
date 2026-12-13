@@ -17,11 +17,11 @@ const CARD_MS = 61 * 33
 const HOLD_EARLY_MS = 60
 const STATUS_ROOM = 32
 
-const props = defineProps({ card: String, score: Number, distance: String, miss: Boolean, lastRound: Boolean, docked: Boolean, animate: Boolean, snapped: Boolean, viewing: Boolean, party: Object })
+const props = defineProps({ card: String, score: Number, distance: String, time: String, miss: Boolean, lastRound: Boolean, docked: Boolean, animate: Boolean, snapped: Boolean, viewing: Boolean, party: Object })
 const emit = defineEmits(["next", "view", "back", "ready", "start", "cancel"])
 const src = ref(null)
 const root = ref(null)
-const label = computed(() => props.miss ? props.distance : `${props.distance} away`)
+const label = computed(() => (props.miss ? props.distance : `${props.distance} away`) + (props.time ? ` · ${props.time}` : ""))
 const still = computed(() => `/cauldrons/card-${props.card}-end.avif`)
 const ready = computed(() => Boolean(props.party && !props.lastRound && props.party.phase === "result"))
 const isHost = computed(() => props.party?.host === props.party?.you)
