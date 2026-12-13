@@ -339,7 +339,7 @@
   }
 
   .animate.centred .versus {
-    animation: arrive 0.4s ease 0.5s backwards;
+    animation: badge 0.35s cubic-bezier(0.3, 1.5, 0.6, 1) 0.5s backwards;
   }
 
   .duel-board.moved {
@@ -366,6 +366,13 @@
       background-color: transparent;
       border-color: transparent;
       backdrop-filter: blur(0);
+    }
+  }
+
+  @keyframes badge {
+    from {
+      opacity: 0;
+      scale: 0.4;
     }
   }
 
