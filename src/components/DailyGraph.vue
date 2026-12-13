@@ -21,11 +21,23 @@
       return ""
     }
     const ends = [[0, list[0][1]]].concat(list, [[WIDTH, list[list.length - 1][1]]])
+    const slopes = ends.slice(1).map((to, n) => (to[1] - ends[n][1]) / (to[0] - ends[n][0]))
+    const tangents = ends.map((point, n) => {
+      if (n === 0 || n === ends.length - 1) {
+        return slopes[Math.min(n, slopes.length - 1)]
+      }
+      const before = slopes[n - 1], after = slopes[n]
+      if (before * after <= 0) {
+        return 0
+      }
+      const h0 = point[0] - ends[n - 1][0], h1 = ends[n + 1][0] - point[0]
+      return Math.sign(before) * Math.min(Math.abs(before), Math.abs(after), Math.abs(before * h1 + after * h0) / (h0 + h1) / 2) * 2
+    })
     let path = `M ${ends[0][0]} ${ends[0][1]}`
     for (let n = 0; n < ends.length - 1; n++) {
-      const before = ends[Math.max(n - 1, 0)], from = ends[n], to = ends[n + 1], after = ends[Math.min(n + 2, ends.length - 1)]
-      const c1 = [from[0] + (to[0] - before[0]) / 6, from[1] + (to[1] - before[1]) / 6]
-      const c2 = [to[0] - (after[0] - from[0]) / 6, to[1] - (after[1] - from[1]) / 6]
+      const from = ends[n], to = ends[n + 1], third = (to[0] - from[0]) / 3
+      const c1 = [from[0] + third, from[1] + tangents[n] * third]
+      const c2 = [to[0] - third, to[1] - tangents[n + 1] * third]
       path += ` C ${c1[0].toFixed(1)} ${c1[1].toFixed(1)} ${c2[0].toFixed(1)} ${c2[1].toFixed(1)} ${to[0].toFixed(1)} ${to[1].toFixed(1)}`
     }
     return path
