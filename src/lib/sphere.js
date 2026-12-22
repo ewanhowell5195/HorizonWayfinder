@@ -86,6 +86,10 @@ const fragmentSource = `#version 300 es
     }
   }`
 
+export function lockedSpan(aspect) {
+  return Math.tan(BASE_FOV * Math.PI / 360) * (aspect >= FRAME_ASPECT && aspect <= WIDE_LIMIT ? aspect : FRAME_ASPECT)
+}
+
 export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 2 - 0.001, pageScroll = false } = {}) {
   const gl = canvas.getContext("webgl2", { antialias: false })
   const teardown = new AbortController()

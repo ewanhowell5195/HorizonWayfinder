@@ -42,6 +42,7 @@ import { landBoxes, loadTribes, tribeAt } from "./lib/tribes.js"
 import { decodeScore, decodeSeed, encodeSeed, seededRandom, seedLink } from "./lib/seed.js"
 import { useMedia } from "./lib/media.js"
 import { codeView, pickView, viewCode } from "./lib/view.js"
+import { lockedSpan } from "./lib/sphere.js"
 import { dailyDay, dailyName, dailyOfParams, dailyPath, dailyQuery, dayLabel, fetchDaily, fetchDailyHistory, isHard, keyDay, postDaily, todayUtc, yesterdayUtc } from "./lib/daily.js"
 import { decodeGuesses, decodeResults, decodeSeconds, encodeResults, guessCode, resultsPath } from "./lib/results.js"
 
@@ -1467,6 +1468,7 @@ function clearMarkers() {
   resultMarkers.forEach(marker => marker.remove())
   resultMarkers = []
   bigmap.value?.setLines([])
+  bigmap.value?.setWedge(null)
   bigmap.value?.setHeat(null)
 }
 
@@ -2263,6 +2265,7 @@ async function showResult(entry, animate = false) {
   const start = { x: points[0].x, y: points[0].y, zoom: 14 }
   if (!animate) {
     resultMarkers.push(bigmap.value.addMarker(viewableAnswer(game.index), entry.answer.x, entry.answer.y))
+    showViewWedge(entry.answer, false)
     bigmap.value.fit(points, Object.assign({ start }, room))
     return
   }
@@ -2321,6 +2324,16 @@ function revealAnswer(current, drop = true) {
   const answer = viewableAnswer(game.index)
   answer.classList.toggle("drop-in", drop)
   resultMarkers.push(bigmap.value.addMarker(answer, current.entry.answer.x, current.entry.answer.y))
+  showViewWedge(current.entry.answer, drop)
+}
+
+function showViewWedge(answer, fade) {
+  if (game.rules.pan) {
+    return
+  }
+  const view = codeView(game.rounds[game.index].view)
+  const half = Math.atan(lockedSpan(innerWidth / innerHeight) / Math.cos(view.pitch))
+  bigmap.value.setWedge({ x: answer.x, y: answer.y, yaw: view.yaw, half })?.classList.toggle("fade-in", fade)
 }
 
 function finishReveal(skipped) {

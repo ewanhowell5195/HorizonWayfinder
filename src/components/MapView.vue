@@ -25,6 +25,7 @@ defineExpose({
   addMarker: (element, x, y) => map.addMarker(element, x, y),
   pinReadout: (x, y) => map?.pinReadout(x, y),
   setLines: (pairs, classes) => map?.setLines(pairs, classes),
+  setWedge: view => map?.setWedge(view),
   setLineProgress: progress => map?.setLineProgress(progress),
   fit: (points, options) => map?.fit(points, options),
   refresh: () => map?.refresh(),

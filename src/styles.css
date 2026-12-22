@@ -698,6 +698,41 @@ a.mark[href]:hover {
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
 }
 
+.map-wedge .edges {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.map-wedge stop {
+  stop-color: #fff;
+}
+
+.map-wedge .wedge-fill stop:first-child {
+  stop-opacity: 0.75;
+}
+
+.map-wedge .wedge-fill stop:nth-child(2) {
+  stop-opacity: 0.5;
+}
+
+.map-wedge .wedge-edges stop:first-child {
+  stop-opacity: 1;
+}
+
+.map-wedge .wedge-edges stop:nth-child(2) {
+  stop-opacity: 1;
+}
+
+.map-wedge stop:last-child {
+  stop-opacity: 0;
+}
+
+.map-wedge.fade-in {
+  animation: fade-in 0.6s ease 0.2s backwards;
+}
+
 .marker.fade-in, .map-line.fade-in {
   animation: fade-in 0.6s ease 0.2s backwards;
 }

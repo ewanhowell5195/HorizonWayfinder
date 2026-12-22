@@ -43,6 +43,11 @@ const FIT_TOP = 48
 const FIT_SIDE = 40
 const CLOSEST_FIT = 3
 const FLIGHT_MS = 900
+const WEDGE_PX = 120
+const WEDGE_MIN_PX = 64
+const WEDGE_FULL_PX_PER_METRE = 2
+const WEDGE_FALLOFF = 0.4
+const WEDGE_STEP = 0.01
 // HFW MapResource (group 72333) WidthInWorldCoords
 const MAP_WIDTH_METRES = 5760
 const POI_ZOOM = { "campfire": 5, "machine-site": 5, "hunting-ground": 5, "settlement": 2, "tallneck": 3.5, "cauldron": 2, "camp": 3.5, "ruins": 3.5, "shelter": 5, "landmark": 2, "location": 3.5 }
@@ -200,6 +205,7 @@ const fragmentSource = `#version 300 es
   }`
 
 const sharedFiles = new Map()
+let wedgeCount = 0
 
 function shared(url, load) {
   if (!sharedFiles.has(url)) {
@@ -351,6 +357,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
   const clouds = shared(`${root}clouds.avif`, decodeBitmap)
   clouds.catch(error => console.warn(error))
   let lines = []
+  let wedge = null
   let pendingFit = null
 
   const camera = { x: 0, y: 0, z: null, lift: 0, distance: 60, target: 60, tilt: 0, tiltTarget: 0, heading: 0, headingTarget: 0 }
@@ -1388,6 +1395,25 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       entry.element.setAttribute("y1", a.y)
       entry.element.setAttribute("x2", b.x)
       entry.element.setAttribute("y2", b.y)
+    }
+    if (wedge) {
+      const z = heightAt(wedge.x, wedge.y)
+      const apex = project(wedge.x, wedge.y, z)
+      const [left, right] = [wedge.yaw - wedge.half, wedge.yaw + wedge.half].map(angle => {
+        const step = project(wedge.x + Math.sin(angle) * WEDGE_STEP, wedge.y + Math.cos(angle) * WEDGE_STEP, z)
+        const length = Math.hypot(step.x - apex.x, step.y - apex.y) || 1
+        const perMetre = length / WEDGE_STEP / UNIT_METRES
+        const reach = Math.max(WEDGE_MIN_PX, WEDGE_PX * Math.min(1, perMetre / WEDGE_FULL_PX_PER_METRE) ** WEDGE_FALLOFF)
+        return { x: apex.x + (step.x - apex.x) / length * reach, y: apex.y + (step.y - apex.y) / length * reach, reach }
+      })
+      const reach = Math.max(left.reach, right.reach)
+      for (const gradient of wedge.gradients) {
+        gradient.setAttribute("cx", apex.x)
+        gradient.setAttribute("cy", apex.y)
+        gradient.setAttribute("r", reach)
+      }
+      wedge.fill.setAttribute("d", `M ${apex.x} ${apex.y} L ${left.x} ${left.y} A ${reach} ${reach} 0 0 1 ${right.x} ${right.y} Z`)
+      wedge.edges.setAttribute("d", `M ${left.x} ${left.y} L ${apex.x} ${apex.y} L ${right.x} ${right.y}`)
     }
     if (modes) {
       compass.setHeading((camera.heading * 180 / Math.PI % 360 + 360) % 360)
@@ -2534,7 +2560,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       }
     },
     setLines(pairs, classes = []) {
-      overlay.replaceChildren()
+      lines.forEach(entry => entry.element.remove())
       lines = pairs.map((ends, n) => {
         const element = document.createElementNS("http://www.w3.org/2000/svg", "line")
         element.setAttribute("class", classes[n] ? `map-line ${classes[n]}` : "map-line")
@@ -2543,6 +2569,21 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       })
       needsDraw = true
       return lines.map(entry => entry.element)
+    },
+    setWedge(view) {
+      wedge?.element.remove()
+      wedge = null
+      needsDraw = true
+      if (!view) {
+        return null
+      }
+      const id = `map-wedge-${++wedgeCount}`
+      const element = document.createElementNS("http://www.w3.org/2000/svg", "g")
+      element.setAttribute("class", "map-wedge")
+      element.innerHTML = `<defs><radialGradient id="${id}-fill" class="wedge-fill" gradientUnits="userSpaceOnUse"><stop offset="0" /><stop offset="0.5" /><stop offset="1" /></radialGradient><radialGradient id="${id}-edges" class="wedge-edges" gradientUnits="userSpaceOnUse"><stop offset="0" /><stop offset="0.7" /><stop offset="1" /></radialGradient><filter id="${id}-shadow" filterUnits="userSpaceOnUse" x="-10000" y="-10000" width="30000" height="30000"><feDropShadow dx="0" dy="0" stdDeviation="0.75" flood-opacity="0.8" /><feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-opacity="0.5" /></filter></defs><path class="fill" fill="url(#${id}-fill)" /><path class="edges" stroke="url(#${id}-edges)" filter="url(#${id}-shadow)" />`
+      overlay.prepend(element)
+      wedge = Object.assign({ element, gradients: Array.from(element.querySelectorAll("radialGradient")), fill: element.querySelector(".fill"), edges: element.querySelector(".edges") }, view)
+      return element
     },
     setLineProgress(progress) {
       lines.forEach(entry => entry.progress = progress)
