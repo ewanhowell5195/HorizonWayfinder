@@ -1,43 +1,67 @@
 <script setup>
   import { vTooltip } from "easy-tooltips-vue"
   import { computed, ref, watch } from "vue"
-  import { dayLabel, untilLabel } from "../lib/daily.js"
+  import { DAILY_TIME, dailyKey, dayLabel, firstDay, keyDay, todayUtc, untilLabel } from "../lib/daily.js"
+  import { ROUNDS } from "../lib/game.js"
   import { timeLabel } from "../lib/rules.js"
-  import { decodeSeed } from "../lib/seed.js"
   import ArrowIcon from "./ArrowIcon.vue"
   import DailyGraph from "./DailyGraph.vue"
   import MenuScreen from "./MenuScreen.vue"
 
-  const props = defineProps({ visible: Boolean, ready: Boolean, mode: String, unplayed: { type: Array, default: () => [] }, today: Object, focus: Object, results: Object, progress: Array, finished: Array, history: Array, otherHistory: Array, now: Number, max: Number })
+  const props = defineProps({ visible: Boolean, ready: Boolean, mode: String, unplayed: { type: Array, default: () => [] }, today: Object, focus: Object, results: Object, progress: Array, finished: Array, history: Array, now: Number, max: Number })
   const emit = defineEmits(["mode", "play", "replay", "open", "today", "results"])
   const MODES = [["normal", "Normal"], ["hard", "Hard"]]
   const MODE_INFO = {
     normal: "You can look around and zoom in. The map has no icons and no 3D view.",
     hard: "The view is fixed, so there is no looking around or zooming, only the compass. The map has no icons, 3D view, scale or elevation."
   }
-  const picked = ref(null)
+  const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+  const CELLS = 42
+  const ROUNDS_LABEL = `${ROUNDS} rounds, ${timeLabel(DAILY_TIME)} each`
   const shown = computed(() => props.focus && props.focus.day !== props.today?.day ? props.focus : null)
   const day = computed(() => shown.value?.day ?? props.today?.day ?? null)
   const result = computed(() => day.value ? props.results[day.value] : null)
   const target = computed(() => props.focus?.day === day.value ? props.focus.score : null)
-  const limit = computed(() => {
-    const seed = (shown.value ?? props.today)?.seed
-    return seed ? decodeSeed(seed)?.time ?? null : null
-  })
-  const roundsLabel = computed(() => limit.value === null ? "5 rounds" : limit.value ? `5 rounds, ${timeLabel(limit.value)} each` : "5 rounds, no time limit")
   const until = computed(() => props.today ? untilLabel(props.today.next - props.now) : "")
-  const past = computed(() => (props.history || []).map(row => Object.assign({ result: props.results[row.day] || null }, row)))
-  const yours = computed(() => past.value.filter(row => row.result))
-  const filter = computed(() => yours.value.length ? picked.value ?? "yours" : "all")
-  const rows = computed(() => filter.value === "yours" ? yours.value : past.value)
-  const otherRows = computed(() => {
-    const all = props.otherHistory || []
-    const played = all.filter(row => props.results[row.day])
-    return played.length && (picked.value ?? "yours") === "yours" ? played.length : all.length
-  })
-  const filler = computed(() => Math.max(otherRows.value - rows.value.length, 0))
   const progressShown = ref(props.progress)
   const hard = computed(() => props.mode === "hard")
+  const todayDay = computed(() => props.today ? keyDay(props.today.day) : todayUtc())
+  const average = computed(() => {
+    if (!day.value) {
+      return null
+    }
+    if (day.value === props.today?.day) {
+      return props.today.average ?? null
+    }
+    return props.history?.find(row => row.day === day.value)?.average ?? result.value?.average ?? null
+  })
+  const month = ref((day.value ? keyDay(day.value) : todayUtc()).slice(0, 7))
+  const first = computed(() => firstDay(hard.value))
+  const canBack = computed(() => month.value > first.value.slice(0, 7))
+  const canForward = computed(() => month.value < todayDay.value.slice(0, 7))
+  const monthLabel = computed(() => new Date(`${month.value}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }))
+  const cells = computed(() => {
+    const start = new Date(`${month.value}-01T00:00:00Z`)
+    const lead = (start.getUTCDay() + 6) % 7
+    const length = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate()
+    const averages = Object.fromEntries((props.history || []).map(row => [row.day, row.average]))
+    return Array.from({ length: CELLS }, (_, n) => {
+      const date = n - lead + 1
+      if (date < 1 || date > length) {
+        return { id: `blank-${n}`, blank: true }
+      }
+      const iso = `${month.value}-${String(date).padStart(2, "0")}`
+      const key = dailyKey(iso, hard.value)
+      const played = props.results[key] || null
+      return { id: key, key, date, open: iso >= first.value && iso <= todayDay.value, today: iso === todayDay.value, selected: key === day.value, playing: progressShown.value.includes(key), result: played, average: key === props.today?.day ? props.today.average : averages[key] ?? played?.average ?? null }
+    })
+  })
+
+  watch(day, value => {
+    if (value) {
+      month.value = keyDay(value).slice(0, 7)
+    }
+  })
 
   watch(() => [props.visible, props.progress], () => {
     if (props.visible) {
@@ -53,20 +77,27 @@
     return progressShown.value.includes(day) ? "Continue" : result ? "Replay" : "Play"
   }
 
-  function isToday(row) {
-    return row.day === props.today?.day
+  function compact(value) {
+    return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value)
   }
 
-  function playRow(row) {
-    if (isToday(row)) {
-      emit("play")
+  function shiftMonth(step) {
+    const [year, number] = month.value.split("-").map(Number)
+    month.value = new Date(Date.UTC(year, number - 1 + step, 1)).toISOString().slice(0, 7)
+  }
+
+  function cellLabel(cell) {
+    const name = cell.today ? "Today" : dayLabel(cell.key)
+    const parts = [cell.result ? `your score ${score(cell.result.score)}` : cell.playing ? "in progress" : null, Number.isFinite(cell.average) ? `average ${score(cell.average)}` : null].filter(Boolean)
+    return parts.length ? `${name}: ${parts.join(", ")}` : name
+  }
+
+  function openCell(cell) {
+    if (cell.today) {
+      emit("today")
     } else {
-      emit("replay", row)
+      emit("open", cell.key)
     }
-  }
-
-  function percent(value) {
-    return Number.isFinite(value) ? `${value}%` : "-"
   }
 </script>
 
@@ -88,12 +119,17 @@
         <div v-else v-tooltip="{ text: MODE_INFO[hard ? 'hard' : 'normal'], prefer: 'right' }" class="item mode" tabindex="0" :aria-description="MODE_INFO[hard ? 'hard' : 'normal']">
           <small class="label">Mode<span class="info" aria-hidden="true">ⓘ</span></small>
           <strong class="caps">{{ hard ? "Hard" : "Normal" }}</strong>
-          <span>{{ roundsLabel }}</span>
+          <span>{{ ROUNDS_LABEL }}</span>
         </div>
         <div v-if="Number.isInteger(target)" class="item target">
           <small class="label">Score to beat</small>
           <strong class="caps">{{ score(target) }}</strong>
           <span>Out of {{ max.toLocaleString() }}</span>
+        </div>
+        <div v-if="Number.isFinite(average)" class="item">
+          <small class="label">Average</small>
+          <strong class="caps">{{ score(average) }}</strong>
+          <span>Everyone who played</span>
         </div>
         <div v-if="!shown" class="item">
           <small class="label">Next daily</small>
@@ -114,30 +150,23 @@
     <section class="past rise" style="--i: 5">
       <div class="past-head">
         <h2 class="caps">Daily history</h2>
-        <div v-if="yours.length" class="toggle" role="radiogroup" aria-label="Which dailies">
-          <button v-for="option in ['yours', 'all']" :key="option" type="button" role="radio" :class="{ selected: filter === option }" :aria-checked="filter === option" @click="picked = option">{{ option === "all" ? "All" : "Yours" }}</button>
+        <div class="months">
+          <button class="month-step back" type="button" :disabled="!canBack" aria-label="Previous month" @click="shiftMonth(-1)"><ArrowIcon /></button>
+          <span class="month caps" aria-live="polite">{{ monthLabel }}</span>
+          <button class="month-step" type="button" :disabled="!canForward" aria-label="Next month" @click="shiftMonth(1)"><ArrowIcon /></button>
         </div>
       </div>
-      <p v-if="!history" class="unscored">Loading dailies</p>
-      <p v-else-if="!rows.length" class="unscored">No dailies yet.</p>
-      <div v-else class="table" role="table" aria-label="Dailies">
-        <div class="row head" role="row">
-          <span role="columnheader">Date</span>
-          <span role="columnheader">Your score</span>
-          <span role="columnheader">Better than</span>
-          <span role="columnheader">Average</span>
-          <span role="columnheader"><span class="hidden">Play</span></span>
-        </div>
-        <div v-for="row in rows" :key="row.day" class="row" role="row">
-          <span role="cell" class="date"><button class="text-button" type="button" :title="isToday(row) ? `Open today's daily` : `Open the ${dayLabel(row.day)} daily`" @click="isToday(row) ? emit('today') : emit('open', row.day)">{{ isToday(row) ? "Today" : dayLabel(row.day) }}</button></span>
-          <span role="cell" class="mine">{{ score(row.result?.score) }}</span>
-          <span role="cell">{{ percent(row.result?.percentile) }}</span>
-          <span role="cell">{{ score((isToday(row) ? today.average : row.average) ?? row.result?.average) }}</span>
-          <span role="cell" class="play"><button v-if="finished.includes(row.day)" class="text-button" type="button" :disabled="!ready" :title="`See your results for the ${dayLabel(row.day)} daily`" @click="emit('results', row.day)">Results<ArrowIcon /></button><button class="text-button" type="button" :disabled="!ready" :title="isToday(row) && !row.result ? `Play today's daily` : `Play the ${dayLabel(row.day)} daily, not saved`" @click="playRow(row)">{{ playLabel(row.day, row.result) }}<ArrowIcon /></button></span>
-        </div>
-        <div v-for="n in filler" :key="`filler-${n}`" class="row filler" aria-hidden="true">
-          <span v-for="cell in 5" :key="cell">&nbsp;</span>
-        </div>
+      <div class="calendar" role="group" :aria-label="`${monthLabel} dailies`">
+        <span v-for="name in WEEKDAYS" :key="name" class="weekday" aria-hidden="true">{{ name }}</span>
+        <template v-for="cell in cells" :key="cell.id">
+          <span v-if="cell.blank" class="cell blank" aria-hidden="true"></span>
+          <span v-else-if="!cell.open" class="cell closed" aria-hidden="true"><span class="date">{{ cell.date }}</span></span>
+          <button v-else v-tooltip="{ text: cellLabel(cell) }" class="cell" :class="{ played: cell.result, current: cell.today, selected: cell.selected, playing: cell.playing }" :style="cell.result ? { '--share': cell.result.score / max } : null" type="button" :aria-label="cellLabel(cell)" :aria-current="cell.selected ? 'date' : null" @click="openCell(cell)">
+            <span class="date">{{ cell.date }}</span>
+            <span v-if="cell.result" class="mine">{{ compact(cell.result.score) }}</span>
+            <span v-else-if="cell.today" class="tag">Today</span>
+          </button>
+        </template>
       </div>
     </section>
   </MenuScreen>
@@ -181,8 +210,8 @@
   }
 
   .summary {
-    display: grid;
-    grid-template-columns: repeat(3, max-content);
+    display: flex;
+    flex-wrap: wrap;
     gap: 12px 56px;
   }
 
@@ -250,132 +279,141 @@
     color: var(--accent);
   }
 
-  .toggle {
+  .months {
     display: flex;
+    align-items: center;
     gap: 4px;
   }
 
-  .toggle button {
-    padding: 6px 12px;
-    font-size: 11px;
+  .month {
+    min-width: 150px;
+    font-size: 13px;
     letter-spacing: 0.14em;
+    text-align: center;
+  }
+
+  .month-step {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
     color: var(--muted);
     background: none;
     user-select: none;
-    transition: color 0.2s ease, background 0.2s ease;
+    transition: color 0.2s ease;
   }
 
-  .toggle button:hover {
+  .month-step:hover:not(:disabled) {
     color: var(--text);
     filter: none;
   }
 
-  .toggle button.selected {
-    color: var(--text);
-    background: rgba(255, 255, 255, 0.12);
+  .month-step:disabled {
+    opacity: 0.3;
   }
 
-  .past .unscored {
-    margin-top: 12px;
+  .month-step.back svg {
+    scale: -1 1;
   }
 
-  .table {
+  .calendar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) repeat(4, max-content);
-    --column-gap: 28px;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 3px;
   }
 
-  .row {
-    display: contents;
-  }
-
-  .row > * {
-    padding: 8px 0;
-    border-bottom: 1px solid var(--border);
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-  }
-
-  .row > * + * {
-    padding-left: var(--column-gap);
-  }
-
-  .filler > * {
-    visibility: hidden;
-    border-bottom-color: transparent;
-  }
-
-  .row > .date {
-    white-space: nowrap;
-    text-align: left;
-  }
-
-  .date button {
-    font-size: inherit;
-    font-weight: 400;
-    letter-spacing: normal;
-    text-transform: none;
-    color: var(--text);
-  }
-
-  .date button:hover:not(:disabled) {
-    color: var(--accent);
-  }
-
-  .mine {
-    font-weight: 600;
-    color: var(--accent);
-  }
-
-  .head > * {
-    padding-top: 0;
-    font-size: 11px;
-    font-weight: 400;
-    letter-spacing: 0.2em;
+  .weekday {
+    padding: 4px 0;
+    font-size: 10px;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
     color: var(--muted);
   }
 
-  .head > :first-child {
-    text-align: left;
-  }
-
-  .hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .row > .play {
+  .cell {
+    position: relative;
     display: flex;
-    justify-content: flex-end;
-    gap: 18px;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: flex-start;
+    height: 44px;
+    padding: 5px 6px;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--text);
+    text-align: left;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid transparent;
+    user-select: none;
+    transition: background 0.2s ease, border-color 0.2s ease;
   }
 
-  .play button {
-    display: inline-flex;
-    gap: 6px;
+  .cell.blank {
+    background: none;
   }
 
-  .play svg {
-    width: 12px;
-    height: 12px;
-    transition: translate 0.25s ease;
+  .cell.closed {
+    color: var(--muted);
+    background: rgba(255, 255, 255, 0.015);
+    opacity: 0.5;
   }
 
-  .play button:hover:not(:disabled) {
-    color: var(--accent);
+  button.cell:hover {
+    background: rgba(255, 255, 255, 0.1);
+    filter: none;
   }
 
-  .play button:hover:not(:disabled) svg {
-    translate: 3px 0;
+  .cell.played {
+    background: color-mix(in srgb, var(--accent) calc(6% + var(--share) * var(--share) * 70%), transparent);
+  }
+
+  .cell.played:hover {
+    background: color-mix(in srgb, var(--accent) calc(14% + var(--share) * var(--share) * 70%), transparent);
+  }
+
+  .cell.current {
+    border-color: rgba(255, 255, 255, 0.35);
+  }
+
+  .cell.selected {
+    border-color: var(--accent);
+  }
+
+  .cell.playing::after {
+    content: "";
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 6px;
+    height: 6px;
+    background: var(--accent);
+    border-radius: 50%;
+  }
+
+  .cell .date {
+    font-size: 12px;
+    line-height: 1;
+  }
+
+  .cell .mine {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .cell .tag {
+    font-size: 8px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    line-height: 1;
   }
 
   @media (max-width: 760px) {
     .summary {
-      grid-template-columns: repeat(2, max-content);
       gap: 16px 32px;
     }
 
@@ -383,14 +421,12 @@
       font-size: 20px;
     }
 
-    .table {
-      grid-template-columns: max-content minmax(0, 1fr) repeat(2, max-content);
-      --column-gap: 14px;
-      font-size: 13px;
+    .cell .mine {
+      font-size: 12px;
     }
 
-    .row > :nth-child(4) {
-      display: none;
+    .month {
+      min-width: 120px;
     }
   }
 

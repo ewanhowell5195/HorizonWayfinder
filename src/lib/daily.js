@@ -1,5 +1,7 @@
 const HARD = "-hard"
 
+export const DAILY_TIME = 180
+
 export function dailyKey(day, hard = false) {
   return hard ? `${day}${HARD}` : day
 }
@@ -55,6 +57,10 @@ export async function postDaily(key, score) {
 const DAY_MS = 86400000
 const FIRST_DAILY = "2026-12-02"
 const FIRST_HARD = "2026-12-04"
+
+export function firstDay(hard = false) {
+  return hard ? FIRST_HARD : FIRST_DAILY
+}
 
 export function todayUtc() {
   return new Date().toISOString().slice(0, 10)

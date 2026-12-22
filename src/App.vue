@@ -455,6 +455,11 @@ watch(dailyFocus, focus => {
   if (!focus || focus.seed || keyDay(focus.day) === todayUtc()) {
     return
   }
+  const known = dailyHistory.value[isHard(focus.day) ? "hard" : "normal"]?.find(row => row.day === focus.day)?.seed
+  if (known) {
+    dailyFocus.value = Object.assign({}, focus, { seed: known })
+    return
+  }
   fetchDaily(focus.day).then(({ day, seed }) => {
     if (dailyFocus.value !== focus) {
       return
@@ -3071,7 +3076,7 @@ onBeforeUnmount(() => {
   <PrivacyScreen :visible="isMenu && !challenge && privacyPage" back @back="goBack" />
   <PartyScreen :visible="isMenu && !challenge && partyPage" back @back="goBack" :ready="canPlay" :state="party.state" :code="party.code" :error="party.error" :connecting="party.connecting" :name="playerName" :prefill="partyPrefill" :available="choices.length" :in-game="Boolean(partySeed && partySeed === party.state?.game?.seed)" :duel="partyDuel" @duel="setPartyDuel" @name="namePlayer" @create="startParty" @join="enterParty" @leave="quitParty" @ready="on => sendParty({ type: 'ready', on })" @start="sendParty({ type: 'start' })" @cancel="sendParty({ type: 'cancel' })" @customise="customiseParty" @resume="resumePartyGame" />
   <PlayScreen :visible="isMenu && !challenge && modesPage" back @back="goBack" :ready="canPlay" @normal="goGames" @party="goParty" />
-  <DailyScreen :visible="isMenu && !challenge && dailyPage" back @back="goBack" :ready="canPlay" :mode="dailyMode" :unplayed="dailyUnplayed" :today="dailyMode === 'hard' ? hardDaily : daily" :focus="dailyFocus" :results="dailyResults" :progress="dailyProgress" :finished="dailyFinished" :history="dailyHistory[dailyMode]" :other-history="dailyHistory[dailyMode === 'hard' ? 'normal' : 'hard']" :now="clockNow" :max="ROUNDS * MAX_POINTS" @mode="setDailyMode" @play="playDaily(dailyMode === 'hard')" @replay="row => startDaily(row.day, row.seed)" @open="openDaily" @today="goTo('daily')" @results="openDailyResults" />
+  <DailyScreen :visible="isMenu && !challenge && dailyPage" back @back="goBack" :ready="canPlay" :mode="dailyMode" :unplayed="dailyUnplayed" :today="dailyMode === 'hard' ? hardDaily : daily" :focus="dailyFocus" :results="dailyResults" :progress="dailyProgress" :finished="dailyFinished" :history="dailyHistory[dailyMode]" :now="clockNow" :max="ROUNDS * MAX_POINTS" @mode="setDailyMode" @play="playDaily(dailyMode === 'hard')" @replay="row => startDaily(row.day, row.seed)" @open="openDaily" @today="goTo('daily')" @results="openDailyResults" />
   <SetupScreen :visible="isMenu && !challenge && setup && !(customising && phone)" back @back="goBack" :ready="canPlay" :scored="scored" :available="choices.length" :rounds="roundCount" :games="chosenGames" :mode="mode" :custom-rules="customRules" :best="best" :last="last" :average="average" :phone="phone" :time="partySetup ? partyTime : timeLimit" :default-time="partySetup ? DEFAULT_PARTY_TIME : DEFAULT_TIME" :limits="partySetup ? PARTY_LIMITS : TIME_LIMITS" :party="partySetup" @start="finishSetup" @mode="setMode" @rule="setRule" @reset-rules="resetRules" @time="value => partySetup ? setPartyTime(value) : setTimeLimit(value)" @customise="goTo('customise')" />
   <CustomiseScreen :visible="isMenu && !challenge && setup && customising && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :rounds="roundCount" :custom-rules="customRules" :party="partySetup" @start="finishSetup" @rule="setRule" />
   <RoundIntro :visible="intro" :number="status.index" :count="status.count" :progress="status.progress" :label="status.label" :tip="status.tip" :mode="gameMode" :time="gameTime" :countdown="status.countdown" :steps="COUNTDOWN" :waiting="status.waiting" :held="status.held" :tip-label="duelGame ? 'Duel' : 'Tip'" :stake="duelStake" @begin="startHeld" />

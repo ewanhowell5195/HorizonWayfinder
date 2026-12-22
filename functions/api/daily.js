@@ -1,4 +1,5 @@
 import { loadAnswers } from "../../src/lib/answers.js"
+import { DAILY_TIME } from "../../src/lib/daily.js"
 import { MAX_POINTS, ROUNDS } from "../../src/lib/game.js"
 import { ensureGuesses } from "../../src/lib/guesses.js"
 import { MODE_RULES } from "../../src/lib/rules.js"
@@ -15,7 +16,6 @@ const PAST_PLAYERS = 30
 const SAMPLES = 2000
 const BINS = 25
 const HISTORY_DAYS = 60
-const TIME_LIMIT = 180
 const TABLES = { normal: { seeds: "daily", scores: "daily_scores" }, hard: { seeds: "daily_hard", scores: "daily_hard_scores" } }
 const OTHER = { normal: "hard", hard: "normal" }
 
@@ -74,7 +74,7 @@ async function pickSeed(env, request, mode, day) {
     left.splice(left.indexOf(choice), 1)
   }
   const views = await env.ASSETS.fetch(new URL("/photospheres/views.json", request.url)).then(response => response.json())
-  return encodeSeed({ rules: MODE_RULES[mode], time: TIME_LIMIT, rounds: picked.map(round => ({ name: round.name, view: viewCode(pickView(views[round.name], random)) })) })
+  return encodeSeed({ rules: MODE_RULES[mode], time: DAILY_TIME, rounds: picked.map(round => ({ name: round.name, view: viewCode(pickView(views[round.name], random)) })) })
 }
 
 async function dailySeed(env, request, mode, day) {
