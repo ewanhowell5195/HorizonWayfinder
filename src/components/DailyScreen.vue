@@ -161,7 +161,7 @@
         <template v-for="cell in cells" :key="cell.id">
           <span v-if="cell.blank" class="cell blank" aria-hidden="true"></span>
           <span v-else-if="!cell.open" class="cell closed" aria-hidden="true"><span class="date">{{ cell.date }}</span></span>
-          <button v-else v-tooltip="{ text: cellLabel(cell) }" class="cell" :class="{ played: cell.result, current: cell.today, selected: cell.selected, playing: cell.playing }" :style="cell.result ? { '--share': cell.result.score / max } : null" type="button" :aria-label="cellLabel(cell)" :aria-current="cell.selected ? 'date' : null" @click="openCell(cell)">
+          <button v-else v-tooltip="{ text: cellLabel(cell) }" class="cell" :class="{ played: cell.result, perfect: cell.result?.score >= max, current: cell.today, selected: cell.selected, playing: cell.playing }" :style="cell.result ? { '--share': cell.result.score / max } : null" type="button" :aria-label="cellLabel(cell)" :aria-current="cell.selected ? 'date' : null" @click="openCell(cell)">
             <span class="date">{{ cell.date }}</span>
             <span v-if="cell.result" class="mine">{{ compact(cell.result.score) }}</span>
             <span v-else-if="cell.today" class="tag">Today</span>
@@ -372,6 +372,15 @@
 
   .cell.played:hover {
     background: color-mix(in srgb, var(--accent) calc(14% + var(--share) * var(--share) * 70%), transparent);
+  }
+
+  .cell.perfect {
+    color: #b06f12;
+    background: #fff;
+  }
+
+  .cell.perfect:hover {
+    background: #e8e8e8;
   }
 
   .cell.current {
