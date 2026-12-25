@@ -33,7 +33,7 @@ function rayGradient() {
   return `conic-gradient(${stops.join(", ")})`
 }
 
-const props = defineProps({ results: Array, total: Number, time: String, max: Number, mode: String, share: Object, shared: Boolean, party: Boolean, daily: Object, animate: Boolean, focused: Number, collapsed: Boolean })
+const props = defineProps({ results: Array, total: Number, time: String, max: Number, mode: String, share: Object, shared: Boolean, party: Boolean, daily: Object, next: String, animate: Boolean, focused: Number, collapsed: Boolean })
 const emit = defineEmits(["menu", "again", "view", "settled", "collapse"])
 const playing = props.animate
 const shown = ref(playing ? 0 : props.total)
@@ -225,7 +225,7 @@ defineExpose({ room, skip })
           </div>
           <div v-if="!party" class="actions button-row bright">
             <button class="secondary" type="button" @click="emit('menu')">Menu</button>
-            <button type="button" @click="emit('again')">{{ daily || shared ? "New game" : "Play again" }}</button>
+            <button type="button" @click="emit('again')">{{ next || (daily || shared ? "New game" : "Play again") }}</button>
           </div>
           <div v-else class="actions button-row bright">
             <slot />

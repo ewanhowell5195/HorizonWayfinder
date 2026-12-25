@@ -1066,6 +1066,7 @@ function focusPoints(n) {
   return [entry?.guess, game.results[n].answer].filter(Boolean)
 }
 
+const nextDaily = computed(() => summary.value?.daily && !summary.value.shared ? dailyUnplayed.value.find(mode => mode !== (isHard(summary.value.daily.day) ? "hard" : "normal")) ?? null : null)
 const summaryShown = computed(() => {
   const id = focusedPlayer.value
   if (!summary.value || !id || !game?.partyRounds) {
@@ -3047,7 +3048,7 @@ onBeforeUnmount(() => {
         <button type="button" @click="newGame">New game</button>
       </template>
     </DuelResults>
-    <FinalResults v-else-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summaryShown.results" :total="summaryShown.total" :time="summaryShown.time" :max="summary.max" :mode="gameMode" :share="summaryShown.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summaryShown.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" @again="newGame" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults">
+    <FinalResults v-else-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summaryShown.results" :total="summaryShown.total" :time="summaryShown.time" :max="summary.max" :mode="gameMode" :share="summaryShown.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summaryShown.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" :next="nextDaily && `Play ${nextDaily} mode`" @again="nextDaily ? playDaily(nextDaily === 'hard') : newGame()" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults">
       <button type="button" :disabled="Boolean(party.state) && !isPartyHost && party.state.phase !== 'lobby'" @click="backToParty">{{ party.state && !isPartyHost && party.state.phase !== "lobby" ? "Waiting for the host" : "Back to party" }}</button>
     </FinalResults>
   </Transition>
