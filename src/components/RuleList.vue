@@ -13,7 +13,7 @@ defineProps({ rules: Object })
 <style scoped>
 .features {
   display: grid;
-  grid-template-columns: repeat(3, max-content);
+  grid-template-columns: repeat(4, max-content);
   gap: 8px 36px;
   margin: 0;
   padding: 8px 0 0;
