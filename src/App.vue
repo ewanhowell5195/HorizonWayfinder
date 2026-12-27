@@ -43,7 +43,7 @@ import { decodeScore, decodeSeed, encodeSeed, seededRandom, seedLink } from "./l
 import { useMedia } from "./lib/media.js"
 import { codeView, pickView, viewCode } from "./lib/view.js"
 import { lockedSpan } from "./lib/sphere.js"
-import { dailyDay, dailyName, dailyOfParams, dailyPath, dailyQuery, dayLabel, fetchDaily, fetchDailyHistory, isHard, keyDay, postDaily, todayUtc, yesterdayUtc } from "./lib/daily.js"
+import { dailyDay, dailyKey, dailyName, dailyOfParams, dailyPath, dailyQuery, dayLabel, fetchDaily, fetchDailyHistory, firstDay, isHard, keyDay, postDaily, todayUtc, yesterdayUtc } from "./lib/daily.js"
 import { decodeGuesses, decodeResults, decodeSeconds, encodeResults, guessCode, resultsPath } from "./lib/results.js"
 
 const COUNTDOWN = 3
@@ -534,6 +534,15 @@ async function playDaily(hard = false) {
     return
   }
   startDaily(today.day, today.seed, !dailyResults.value[today.day])
+}
+
+async function playNextDaily(key) {
+  if (keyDay(key) === todayUtc()) {
+    playDaily(isHard(key))
+    return
+  }
+  const seed = dailyHistory.value[isHard(key) ? "hard" : "normal"]?.find(row => row.day === key)?.seed ?? (await fetchDaily(key)).seed
+  startDaily(key, seed)
 }
 
 function startDaily(day, seed, scored = false) {
@@ -1066,7 +1075,15 @@ function focusPoints(n) {
   return [entry?.guess, game.results[n].answer].filter(Boolean)
 }
 
-const nextDaily = computed(() => summary.value?.daily && !summary.value.shared ? dailyUnplayed.value.find(mode => mode !== (isHard(summary.value.daily.day) ? "hard" : "normal")) ?? null : null)
+const nextDaily = computed(() => {
+  const played = summary.value?.daily?.day
+  if (!played || summary.value.shared) {
+    return null
+  }
+  const hard = !isHard(played)
+  const key = dailyKey(keyDay(played), hard)
+  return keyDay(played) >= firstDay(hard) && !dailyResults.value[key] ? key : null
+})
 const summaryShown = computed(() => {
   const id = focusedPlayer.value
   if (!summary.value || !id || !game?.partyRounds) {
@@ -3048,7 +3065,7 @@ onBeforeUnmount(() => {
         <button type="button" @click="newGame">New game</button>
       </template>
     </DuelResults>
-    <FinalResults v-else-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summaryShown.results" :total="summaryShown.total" :time="summaryShown.time" :max="summary.max" :mode="gameMode" :share="summaryShown.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summaryShown.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" :next="nextDaily && `Play ${nextDaily} mode`" @again="nextDaily ? playDaily(nextDaily === 'hard') : newGame()" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults">
+    <FinalResults v-else-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summaryShown.results" :total="summaryShown.total" :time="summaryShown.time" :max="summary.max" :mode="gameMode" :share="summaryShown.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summaryShown.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" :next="nextDaily && `Play ${isHard(nextDaily) ? 'hard' : 'normal'} mode`" @again="nextDaily ? playNextDaily(nextDaily) : newGame()" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults">
       <button type="button" :disabled="Boolean(party.state) && !isPartyHost && party.state.phase !== 'lobby'" @click="backToParty">{{ party.state && !isPartyHost && party.state.phase !== "lobby" ? "Waiting for the host" : "Back to party" }}</button>
     </FinalResults>
   </Transition>
