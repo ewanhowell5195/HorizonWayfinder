@@ -24,24 +24,24 @@
     }
     sharpened = true
     const mine = loads
-    sphere.decode(FULL).then(bitmap => {
+    sphere.load(FULL).then(texture => {
       if (sphere && mine === loads) {
-        sphere.swap(sphere.upload(bitmap))
+        sphere.swap(texture)
       } else {
-        bitmap.close()
+        sphere?.discard(texture)
       }
     }, error => console.warn(error))
   }
 
   function load() {
     const mine = ++loads
-    sphere?.decode(IMAGE).then(bitmap => {
+    sphere?.load(IMAGE).then(texture => {
       if (sphere && mine === loads) {
-        sphere.present(sphere.upload(bitmap), 0, 0, { instant: true })
+        sphere.present(texture, 0, 0, { instant: true })
         shown = true
         sharpen()
       } else {
-        bitmap.close()
+        sphere?.discard(texture)
       }
     }, error => console.warn(error))
   }

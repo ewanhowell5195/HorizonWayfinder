@@ -55,12 +55,14 @@ onBeforeUnmount(() => {
 
 defineExpose({
   decode: (url, onProgress, blob) => sphere.decode(url, onProgress, blob),
-  upload: image => sphere.upload(image),
-  uploadSlowly: image => sphere.uploadSlowly(image),
+  load: (url, blob) => sphere.load(url, blob),
   present: (texture, yaw, pitch) => sphere.present(texture, yaw, pitch),
   swap: texture => sphere.swap(texture),
   discard: texture => sphere.discard(texture),
+  setSpare: on => sphere.setSpare(on),
   setThumbs: (image, grid) => sphere.setThumbs(image, grid),
+  setDetail: (name, image) => sphere.setDetail(name, image),
+  keepDetails: names => sphere.keepDetails(names),
   beginWarp: name => sphere.beginWarp(name),
   finishWarp: texture => sphere.finishWarp(texture),
   cancelWarp: () => sphere.cancelWarp(),

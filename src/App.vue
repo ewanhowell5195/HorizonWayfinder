@@ -333,6 +333,7 @@ let spotToken = 0
 let shownSpot = null
 let thumbList = null
 const spotFiles = new Map()
+const spotDetails = new Set()
 let thumbsWanted = null
 let thumbsReady = null
 let paused = null
@@ -875,12 +876,12 @@ async function viewAtlas(round) {
   }
   viewing.value = { title, best, unfound, loading: true }
   try {
-    const bitmap = await sphere.value.decode(`/photospheres/${round.name}.avif`)
+    const texture = await sphere.value.load(`/photospheres/${round.name}.avif`)
     if (token !== viewToken) {
-      bitmap.close()
+      sphere.value.discard(texture)
       return
     }
-    sphere.value.present(sphere.value.upload(bitmap), 0, 0)
+    sphere.value.present(texture, 0, 0)
     presentedRound = -1
     presentedAtlas = round.name
     viewing.value = { title, best, unfound, loading: false }
@@ -1499,20 +1500,33 @@ function showWatched(view) {
   }
 }
 
+function spotGroup(current, round) {
+  if (!round.spots && pool.value.length) {
+    const taken = new Set(current.rounds.map(entry => entry.name))
+    const group = [round]
+    pool.value.filter(entry => entry.game === round.game && !taken.has(entry.name) && Math.hypot(entry.x - round.x, entry.y - round.y) <= MOVE_RADIUS_METRES).sort((a, b) => Math.hypot(a.x - round.x, a.y - round.y) - Math.hypot(b.x - round.x, b.y - round.y)).forEach(entry => {
+      if (group.length <= MOVE_CHOICES && group.every(member => Math.hypot(entry.x - member.x, entry.y - member.y) >= MOVE_MIN_METRES)) {
+        group.push(entry)
+      }
+    })
+    round.spots = group.map(entry => entry.name)
+  }
+  return round.spots ?? []
+}
+
 function nearbySpots(current, at) {
   const round = current.rounds[current.index]
   const here = pool.value.find(entry => entry.name === at)
   if (!here) {
     return []
   }
-  const taken = new Set(current.rounds.map(entry => entry.name))
   const names = thumbsReady === round.game ? thumbList.games[round.game] : []
-  return pool.value.filter(entry => entry.game === round.game && entry.name !== at && (entry.name === round.name || !taken.has(entry.name)) && Math.hypot(entry.x - round.x, entry.y - round.y) <= MOVE_RADIUS_METRES).flatMap(entry => {
+  return spotGroup(current, round).filter(name => name !== at).map(name => {
+    const entry = pool.value.find(candidate => candidate.name === name)
     const offset = [entry.x - here.x, entry.y - here.y, entry.z - here.z]
-    const distance = Math.hypot(offset[0], offset[1])
     const length = Math.hypot(...offset)
-    return distance < MOVE_MIN_METRES ? [] : [{ name: entry.name, dir: offset.map(value => value / length), distance, thumb: names.indexOf(entry.name) }]
-  }).sort((a, b) => a.distance - b.distance).slice(0, MOVE_CHOICES)
+    return { name, dir: offset.map(value => value / length), distance: Math.hypot(offset[0], offset[1]), thumb: names.indexOf(name) }
+  })
 }
 
 async function showThumbs(which) {
@@ -1541,6 +1555,23 @@ function showNearby() {
   const wanted = new Set(nearby.value.map(entry => entry.name))
   Array.from(spotFiles.keys()).filter(name => !wanted.has(name)).forEach(name => spotFiles.delete(name))
   nearby.value.forEach(entry => spotFile(entry.name))
+  showDetails(game?.rules.moving && game.state === "round" ? spotGroup(game, game.rounds[game.index]) : [])
+}
+
+function showDetails(names) {
+  sphere.value.keepDetails(names)
+  Array.from(spotDetails).filter(name => !names.includes(name)).forEach(name => spotDetails.delete(name))
+  names.filter(name => !spotDetails.has(name)).forEach(name => {
+    spotDetails.add(name)
+    fetch(`/photospheres/mid/${name}.avif`).then(response => response.ok ? response.blob() : Promise.reject(new Error(`mid/${name}.avif: ${response.status}`))).then(blob => {
+      if (spotDetails.has(name)) {
+        return sphere.value.setDetail(name, blob)
+      }
+    }).catch(error => {
+      spotDetails.delete(name)
+      console.warn(error)
+    })
+  })
 }
 
 function spotFile(name) {
@@ -1565,25 +1596,20 @@ async function showSpot(name, valid, warped = false) {
   const token = ++spotToken
   spotLoading.value = file
   try {
-    const bitmap = await sphere.value.decode(`/photospheres/${file}.avif`, null, warped ? await spotFile(file) : null)
+    const texture = await sphere.value.load(`/photospheres/${file}.avif`, warped ? await spotFile(file) : null)
     if (token !== spotToken || game !== current || current.index !== index || !valid()) {
-      bitmap.close()
-      if (warped) {
+      sphere.value.discard(texture)
+      if (warped && token === spotToken) {
         sphere.value.cancelWarp()
       }
       return false
     }
     if (warped) {
-      const texture = await sphere.value.uploadSlowly(bitmap)
-      if (token !== spotToken) {
-        sphere.value.discard(texture)
-        return false
-      }
       if (!await sphere.value.finishWarp(texture)) {
         return false
       }
     } else {
-      sphere.value.swap(sphere.value.upload(bitmap))
+      sphere.value.swap(texture)
     }
     shownSpot = name
     presentedRound = name ? -1 : index
@@ -1682,22 +1708,32 @@ function preload(index, decode = true) {
     round.blob.catch(error => console.warn(error))
   }
   if (decode && !round.image) {
-    round.image = round.blob.then(blob => sphere.value.decode(url, null, blob))
-    round.image.then(bitmap => round.bitmap = bitmap, error => console.warn(error))
+    const image = round.blob.then(blob => sphere.value.load(url, blob))
+    round.image = image
+    image.then(texture => {
+      if (round.image === image) {
+        round.texture = texture
+      } else {
+        sphere.value.discard(texture)
+      }
+    }, error => console.warn(error))
   }
 }
 
 function prepare(round, current) {
-  if (round.prepared || !round.bitmap) {
+  if (round.prepared || !round.texture) {
     return
   }
-  round.prepared = { texture: sphere.value.upload(round.bitmap), view: codeView(round.view) }
-  round.bitmap = null
+  round.prepared = { texture: round.texture, view: codeView(round.view) }
+  round.texture = null
 }
 
 function drop(round) {
-  round.bitmap?.close()
-  round.bitmap = null
+  if (round.texture) {
+    sphere.value.discard(round.texture)
+    round.texture = null
+  }
+  round.image = null
   if (round.prepared) {
     sphere.value.discard(round.prepared.texture)
     round.prepared = null
@@ -1735,7 +1771,7 @@ async function countDown(current, round) {
 
 function roundLoaded() {
   const round = game?.rounds[game.index]
-  return Boolean(round && (round.prepared || round.bitmap))
+  return Boolean(round && (round.prepared || round.texture))
 }
 
 function skipAnimations() {
@@ -1815,6 +1851,7 @@ async function startRound(countdown = true, resumed = false) {
   if (current.rules.moving) {
     showThumbs(round.game)
   }
+  sphere.value.setSpare(current.rules.moving)
   current.guess = null
   current.loaded = false
   hasGuess.value = false
@@ -1857,7 +1894,7 @@ async function startRound(countdown = true, resumed = false) {
     status.waiting = true
     await loadMaps()
   }
-  if (!round.prepared && !round.bitmap && game === current) {
+  if (!round.prepared && !round.texture && game === current) {
     status.waiting = true
     try {
       await round.image
@@ -2178,6 +2215,7 @@ async function finishRound(round, entry) {
     writeStore(BEST_GUESSES, JSON.stringify(bestGuesses.value))
   }
   game.state = "result"
+  sphere.value.setSpare(false)
   saveGame()
   await showResult(entry, true)
 }
@@ -2738,13 +2776,13 @@ async function viewRound(index) {
   }
   viewing.value = { title, outline, loading: true, seconds }
   try {
-    const bitmap = await sphere.value.decode(`/photospheres/${round.name}.avif`)
+    const texture = await sphere.value.load(`/photospheres/${round.name}.avif`)
     if (token !== viewToken) {
-      bitmap.close()
+      sphere.value.discard(texture)
       return
     }
     const view = codeView(round.view)
-    sphere.value.present(sphere.value.upload(bitmap), view.yaw, view.pitch)
+    sphere.value.present(texture, view.yaw, view.pitch)
     presentedRound = index
     presentedAtlas = null
     viewing.value = { title, outline, loading: false, seconds }
@@ -3013,6 +3051,7 @@ onMounted(async () => {
 watch(swapView, swapped => minimap.value?.setBottomInset(swapped ? 0 : MINIMAP_TUCK))
 watch(isMenu, menu => {
   if (menu && sphere.value && paused?.phase !== "round") {
+    sphere.value.setSpare(false)
     sphere.value.swap(null)
     presentedRound = -1
     presentedAtlas = null
