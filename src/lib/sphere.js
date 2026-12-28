@@ -25,6 +25,19 @@ const SETTLE_IDLE_MS = 250
 const REFOCUS_SECONDS = 0.25
 const FOLLOW_RATE = 8
 const UNFOLLOW_SECONDS = 0.4
+const MAX_BUBBLES = 24
+const BUBBLE_SIZE = 0.12
+const BUBBLE_NEAR_M = 10
+const BUBBLE_FALLOFF = 0.35
+const BUBBLE_MIN_PX = 34
+const BUBBLE_MAX_PX = 130
+const GLOW_SECONDS = 0.18
+const TAP_PX = 8
+const TAP_MS = 600
+const WARP_SECONDS = 0.9
+const WARP_FADE_SECONDS = 0.3
+const UPLOAD_ROWS = 256
+const WARP_RADIUS = 85 * Math.PI / 180
 
 const vertexSource = `#version 300 es
   in vec2 position;
@@ -49,9 +62,59 @@ const fragmentSource = `#version 300 es
   uniform float outlinePitch;
   uniform vec2 outlineExtent;
   uniform float outlineWidth;
+  uniform sampler2D thumbs;
+  uniform bool hasThumbs;
+  uniform vec2 thumbCell;
+  uniform vec2 thumbPixels;
+  uniform float thumbColumns;
+  uniform vec4 bubbleShape[${MAX_BUBBLES}];
+  uniform vec4 bubbleLook[${MAX_BUBBLES}];
+  uniform int bubbleCount;
+  uniform float time;
+  uniform bool warping;
+  uniform vec4 warpShape;
+  uniform vec4 warpLook;
+  uniform float warpGrow;
+  uniform float warpNext;
+  uniform sampler2D next;
   out vec4 color;
   const float PI = 3.14159265358979;
   ${NOISE_REVEAL_GLSL}
+
+  vec2 sphereUv(vec3 d) {
+    return vec2(atan(d.x, d.y) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(d.z, -1.0, 1.0)) / PI);
+  }
+
+  vec3 thumbColor(float index, vec3 d) {
+    if (!hasThumbs || index < 0.0) {
+      return vec3(0.32, 0.36, 0.4);
+    }
+    vec2 cell = vec2(mod(index, thumbColumns), floor(index / thumbColumns));
+    vec2 inner = clamp(fract(sphereUv(d)) * thumbPixels, vec2(0.5), thumbPixels - 0.5) / thumbPixels;
+    return textureLod(thumbs, (cell + inner) * thumbCell, 0.0).rgb;
+  }
+
+  vec2 bubbleOffset(vec2 plane, vec3 centre, float size, float seed, float wobble) {
+    vec2 q = (plane - centre.xy) / size;
+    float turn = atan(q.y, q.x);
+    float radius = 1.0 + wobble * (0.03 * sin(turn * 3.0 + time * 2.2 + seed * 6.28) + 0.02 * sin(turn * 5.0 - time * 3.1 + seed * 3.1));
+    return q / radius;
+  }
+
+  vec3 lensDir(vec3 c, vec3 across, vec3 above, vec2 q, float nz) {
+    return normalize(c + (across * q.x + above * q.y) * 0.85 / max(nz, 0.2));
+  }
+
+  vec3 bubbleColor(vec3 inside, vec2 q, float nz, float seed) {
+    float rim = pow(1.0 - nz, 2.5);
+    vec3 film = 0.5 + 0.5 * cos(6.2832 * (rim * 1.4 + atan(q.y, q.x) / 12.566 + time * 0.08 + seed + vec3(0.0, 0.33, 0.67)));
+    vec3 tint = inside * (0.8 + 0.3 * nz);
+    tint = mix(tint, film, rim * 0.5);
+    tint += rim * 0.35;
+    tint += smoothstep(0.3, 0.0, length(q - vec2(-0.38, 0.42))) * 0.55;
+    tint += smoothstep(0.13, 0.0, length(q - vec2(0.42, -0.46))) * 0.25;
+    return tint;
+  }
 
   void main() {
     vec2 ndc = (gl_FragCoord.xy - origin) / resolution * 2.0 - 1.0;
@@ -59,12 +122,69 @@ const fragmentSource = `#version 300 es
     vec3 right = vec3(cos(yaw), -sin(yaw), 0.0);
     vec3 up = cross(right, forward);
     vec3 dir = normalize(forward + right * ndc.x * extent.x + up * ndc.y * extent.y);
-    vec2 uv = vec2(atan(dir.x, dir.y) / (2.0 * PI) + 0.5, 0.5 - asin(clamp(dir.z, -1.0, 1.0)) / PI);
+    float pixel = 2.0 * extent.y / resolution.y;
+    vec2 plane = ndc * extent;
+    float flight = warpGrow * warpGrow * (3.0 - 2.0 * warpGrow);
+    vec3 view = warping ? normalize(mix(dir, warpShape.xyz, 0.4 * flight)) : dir;
+    vec2 uv = sphereUv(view);
     vec2 dx = dFdx(uv);
     vec2 dy = dFdy(uv);
     dx.x -= round(dx.x);
     dy.x -= round(dy.x);
     color = textureGrad(panorama, uv, dx, dy);
+    for (int i = 0; i < ${MAX_BUBBLES}; i++) {
+      if (i >= bubbleCount) {
+        break;
+      }
+      vec4 shape = bubbleShape[i];
+      vec4 look = bubbleLook[i];
+      float depth = dot(shape.xyz, forward);
+      if (depth < 0.05) {
+        continue;
+      }
+      vec3 centre = vec3(dot(shape.xyz, right), dot(shape.xyz, up), depth) / depth;
+      float size = tan(shape.w) / depth;
+      if (distance(plane, centre.xy) > size * 1.7) {
+        continue;
+      }
+      vec2 q = bubbleOffset(plane, centre, size, look.z, 1.0);
+      float len = length(q);
+      float edge = pixel / size;
+      float alpha = clamp((1.0 - len) / edge + 0.5, 0.0, 1.0);
+      color.rgb *= 1.0 - 0.35 * smoothstep(1.28, 0.95, length(q + vec2(0.0, 0.12))) * (1.0 - alpha);
+      color.rgb += look.y * 0.3 * smoothstep(1.35, 1.0, len) * (1.0 - alpha);
+      if (alpha > 0.0) {
+        float nz = sqrt(max(1.0 - len * len, 0.0));
+        vec3 tint = bubbleColor(thumbColor(look.x, lensDir(shape.xyz, right, up, q, nz)), q, nz, look.z);
+        tint *= 1.0 + 0.18 * look.y;
+        tint += look.y * 0.25 * pow(1.0 - nz, 2.0);
+        color.rgb = mix(color.rgb, tint, alpha);
+      }
+    }
+    if (warping) {
+      float depth = max(dot(warpShape.xyz, forward), 0.05);
+      vec3 centre = vec3(dot(warpShape.xyz, right), dot(warpShape.xyz, up), depth) / depth;
+      float size = tan(warpShape.w) / depth;
+      vec2 q = bubbleOffset(plane, centre, size, warpLook.z, 1.0 - flight);
+      float len = length(q);
+      float nz = sqrt(max(1.0 - min(len * len, 1.0), 0.0));
+      vec3 inner = normalize(mix(lensDir(warpShape.xyz, right, up, q, nz), dir, flight));
+      vec2 innerUv = sphereUv(inner);
+      vec2 innerDx = dFdx(innerUv);
+      vec2 innerDy = dFdy(innerUv);
+      innerDx.x -= round(innerDx.x);
+      innerDy.x -= round(innerDy.x);
+      vec3 inside = mix(thumbColor(warpLook.x, inner), textureGrad(next, innerUv, innerDx, innerDy).rgb, warpNext);
+      float edge = pixel / size;
+      float alpha = clamp((1.0 - len) / edge + 0.5, 0.0, 1.0);
+      color.rgb *= 1.0 - 0.35 * smoothstep(1.28, 0.95, length(q + vec2(0.0, 0.12))) * (1.0 - alpha) * (1.0 - flight);
+      color.rgb = mix(color.rgb, mix(bubbleColor(inside, q, nz, warpLook.z), inside, flight), alpha);
+      vec2 fullDx = dFdx(sphereUv(dir));
+      vec2 fullDy = dFdy(sphereUv(dir));
+      fullDx.x -= round(fullDx.x);
+      fullDy.x -= round(fullDy.x);
+      color.rgb = mix(color.rgb, mix(thumbColor(warpLook.x, dir), textureGrad(next, sphereUv(dir), fullDx, fullDy).rgb, warpNext), smoothstep(0.8, 1.0, warpGrow));
+    }
     if (reveal < 1.0) {
       float spread = clamp((noiseField(resolution.y * 0.55) - 0.15) / 0.51, 0.0, 1.0);
       float edge = clamp((reveal * (1.0 + ${REVEAL_BAND.toFixed(2)}) - spread) / ${REVEAL_BAND.toFixed(2)}, 0.0, 1.0);
@@ -114,7 +234,7 @@ export async function fetchImage(url, onProgress) {
   return new Blob(chunks, { type: response.headers.get("Content-Type") || "image/avif" })
 }
 
-export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 2 - 0.001, pageScroll = false } = {}) {
+export function createSphere(canvas, { onHeading, onFrame, onBubble, maxPitch = Math.PI / 2 - 0.001, pageScroll = false } = {}) {
   const gl = canvas.getContext("webgl2", { antialias: false })
   const teardown = new AbortController()
   let destroyed = false
@@ -149,6 +269,13 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
   let shownUrl = null
   let contextLost = false
   const sources = new WeakMap()
+  let bubbles = []
+  let hovered = null
+  let thumbs = null
+  let warp = null
+  let tap = null
+  const bubbleShapes = new Float32Array(MAX_BUBBLES * 4)
+  const bubbleLooks = new Float32Array(MAX_BUBBLES * 4)
 
   function compile(type, source) {
     const shader = gl.createShader(type)
@@ -171,7 +298,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
       throw new Error(gl.getProgramInfoLog(program))
     }
-    uniforms = Object.fromEntries(["panorama", "resolution", "origin", "yaw", "pitch", "extent", "reveal", "hatch", "hatchSize", "hasHatch", "hasOutline", "outlineYaw", "outlinePitch", "outlineExtent", "outlineWidth"].map(name => [name, gl.getUniformLocation(program, name)]))
+    uniforms = Object.fromEntries(["panorama", "resolution", "origin", "yaw", "pitch", "extent", "reveal", "hatch", "hatchSize", "hasHatch", "hasOutline", "outlineYaw", "outlinePitch", "outlineExtent", "outlineWidth", "thumbs", "hasThumbs", "thumbCell", "thumbPixels", "thumbColumns", "bubbleShape", "bubbleLook", "bubbleCount", "time", "warping", "warpShape", "warpLook", "warpGrow", "warpNext", "next"].map(name => [name, gl.getUniformLocation(program, name)]))
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     const positionLocation = gl.getAttribLocation(program, "position")
@@ -191,6 +318,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     generation++
     initGL()
     texture = null
+    thumbs = null
     hatch = hatchImage ? hatchTexture() : null
     if (shownUrl) {
       reload(shownUrl)
@@ -263,6 +391,33 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     const result = gl.createTexture()
     gl.bindTexture(gl.TEXTURE_2D, result)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    if (anisotropy) {
+      gl.texParameterf(gl.TEXTURE_2D, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT)))
+    }
+    sources.set(result, { url: sources.get(image), generation })
+    image.close()
+    return result
+  }
+
+  async function uploadSlowly(image) {
+    const [width, height] = [image.width, image.height]
+    const result = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, result)
+    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(width, height))) + 1, gl.RGBA8, width, height)
+    for (let top = 0; top < height; top += UPLOAD_ROWS) {
+      const rows = Math.min(UPLOAD_ROWS, height - top)
+      gl.bindTexture(gl.TEXTURE_2D, result)
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, top)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, top, width, rows, gl.RGBA, gl.UNSIGNED_BYTE, image)
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0)
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    }
+    gl.bindTexture(gl.TEXTURE_2D, result)
     gl.generateMipmap(gl.TEXTURE_2D)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
@@ -369,8 +524,15 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     if (movable !== canvas.classList.contains("slack")) {
       canvas.classList.toggle("slack", movable)
     }
-    if (!controls.pan && !follow) {
+    if (!controls.pan && !follow && !warp) {
       keepInFrame(frame.slack)
+    }
+    const unit = frame.rect[3] / 2 / frame.extent[1] / (canvas.width / Math.max(viewSize[0], 1) || 1)
+    sizeBubbles(unit)
+    glowBubbles(dt)
+    if (warp) {
+      warp.grow = Math.min((now - warp.growFrom) / 1000 / WARP_SECONDS, 1)
+      warp.fade = warp.next ? Math.min((now - warp.nextAt) / 1000 / WARP_FADE_SECONDS, 1) : 0
     }
     if (contextLost || !needsDraw || !texture || !canvas.width) {
       return
@@ -404,13 +566,116 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
       gl.uniform2f(uniforms.outlineExtent, tanHalf * Math.max(aspect, 1), tanHalf * Math.max(1 / aspect, 1))
       gl.uniform1f(uniforms.outlineWidth, OUTLINE_PX * canvas.width / Math.max(viewSize[0], 1))
     }
+    gl.uniform1f(uniforms.time, now / 1000 % 1000)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, thumbs?.texture ?? null)
+    gl.uniform1i(uniforms.thumbs, 2)
+    gl.uniform1i(uniforms.hasThumbs, thumbs ? 1 : 0)
+    if (thumbs) {
+      gl.uniform2f(uniforms.thumbCell, thumbs.cell[0] / thumbs.size[0], thumbs.cell[1] / thumbs.size[1])
+      gl.uniform2f(uniforms.thumbPixels, thumbs.cell[0], thumbs.cell[1])
+      gl.uniform1f(uniforms.thumbColumns, thumbs.columns)
+    }
+    const shown = bubbles.slice(0, MAX_BUBBLES).sort((a, b) => b.distance - a.distance)
+    shown.forEach((bubble, n) => {
+      bubbleShapes.set(bubble.dir.concat(bubble.radius), n * 4)
+      bubbleLooks.set([bubble.thumb, bubble.glow * bubble.glow * (3 - 2 * bubble.glow), bubble.seed, 0], n * 4)
+    })
+    gl.uniform4fv(uniforms.bubbleShape, bubbleShapes)
+    gl.uniform4fv(uniforms.bubbleLook, bubbleLooks)
+    gl.uniform1i(uniforms.bubbleCount, shown.length)
+    gl.uniform1i(uniforms.warping, warp ? 1 : 0)
+    gl.activeTexture(gl.TEXTURE3)
+    gl.bindTexture(gl.TEXTURE_2D, warp?.next ?? null)
+    gl.uniform1i(uniforms.next, 3)
+    if (warp) {
+      const grow = warp.grow * warp.grow * (3 - 2 * warp.grow)
+      gl.uniform4fv(uniforms.warpShape, warp.bubble.dir.concat(warp.bubble.radius + (WARP_RADIUS - warp.bubble.radius) * grow))
+      gl.uniform4f(uniforms.warpLook, warp.bubble.thumb, 1, warp.bubble.seed, 0)
+      gl.uniform1f(uniforms.warpGrow, warp.grow)
+      gl.uniform1f(uniforms.warpNext, warp.fade)
+    }
+    gl.activeTexture(gl.TEXTURE0)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     onHeading?.(((view.yaw * 180 / Math.PI) % 360 + 360) % 360, view)
-    needsDraw = reveal < 1
+    if (warp?.grow === 1 && warp.fade === 1 && warp.done) {
+      const done = warp.done
+      replace(warp.next)
+      warp = null
+      done(true)
+    }
+    needsDraw = reveal < 1 || bubbles.length > 0 || Boolean(warp)
     if (!needsDraw) {
       revealed?.()
       revealed = null
     }
+  }
+
+  function sizeBubbles(unit) {
+    for (const bubble of bubbles.concat(warp ? [warp.bubble] : [])) {
+      const size = Math.min(Math.max(unit * BUBBLE_SIZE * (BUBBLE_NEAR_M / Math.max(bubble.distance, BUBBLE_NEAR_M / 2)) ** BUBBLE_FALLOFF, BUBBLE_MIN_PX), BUBBLE_MAX_PX)
+      const radius = Math.atan(size / 2 / unit)
+      if (bubble !== warp?.bubble) {
+        bubble.radius = radius
+      } else if (!bubble.radius) {
+        bubble.radius = radius
+      }
+    }
+  }
+
+  function glowBubbles(dt) {
+    const change = dt / GLOW_SECONDS
+    for (const bubble of bubbles) {
+      const target = bubble === hovered && !warp ? 1 : 0
+      bubble.glow = target > bubble.glow ? Math.min(bubble.glow + change, 1) : Math.max(bubble.glow - change, 0)
+    }
+  }
+
+  function pointAt(clientX, clientY) {
+    const box = canvas.getBoundingClientRect()
+    const scale = canvas.width / Math.max(viewSize[0], 1) || 1
+    const frame = layout()
+    const [x, y, width, height] = frame.rect
+    const across = ((clientX - box.left) * scale - x) / width * 2 - 1
+    const above = (canvas.height - (clientY - box.top) * scale - y) / height * 2 - 1
+    const forward = [Math.sin(view.yaw) * Math.cos(view.pitch), Math.cos(view.yaw) * Math.cos(view.pitch), Math.sin(view.pitch)]
+    const right = [Math.cos(view.yaw), -Math.sin(view.yaw), 0]
+    const up = [right[1] * forward[2], -right[0] * forward[2], right[0] * forward[1] - right[1] * forward[0]]
+    return { plane: [across * frame.extent[0], above * frame.extent[1]], forward, right, up }
+  }
+
+  function bubbleAt(clientX, clientY) {
+    if (!bubbles.length || warp) {
+      return null
+    }
+    const { plane, forward, right, up } = pointAt(clientX, clientY)
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    const hits = bubbles.filter(bubble => {
+      const depth = dot(bubble.dir, forward)
+      return depth >= 0.05 && Math.hypot(plane[0] - dot(bubble.dir, right) / depth, plane[1] - dot(bubble.dir, up) / depth) < Math.tan(bubble.radius) / depth
+    })
+    return hits.sort((a, b) => a.distance - b.distance)[0] || null
+  }
+
+  function hover(bubble) {
+    if (bubble !== hovered) {
+      hovered = bubble
+      canvas.classList.toggle("pointing", Boolean(bubble))
+      needsDraw = true
+    }
+  }
+
+  function cancelWarp() {
+    if (!warp) {
+      return
+    }
+    const done = warp.done
+    if (warp.next) {
+      gl.deleteTexture(warp.next)
+    }
+    warp = null
+    needsDraw = true
+    done?.(false)
   }
 
   function look(deltaYaw, deltaPitch) {
@@ -457,7 +722,36 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
   }
 
   canvas.addEventListener("pointerdown", event => {
-    if (follow) {
+    tap = { x: event.clientX, y: event.clientY, time: performance.now(), id: event.pointerId }
+  })
+
+  canvas.addEventListener("pointerup", event => {
+    const start = tap
+    tap = null
+    if (!start || start.id !== event.pointerId || Math.hypot(event.clientX - start.x, event.clientY - start.y) > TAP_PX || performance.now() - start.time > TAP_MS) {
+      return
+    }
+    const bubble = bubbleAt(event.clientX, event.clientY)
+    if (bubble) {
+      onBubble?.(bubble.name)
+    }
+  })
+
+  canvas.addEventListener("pointermove", event => {
+    if (event.pointerType !== "mouse") {
+      return
+    }
+    if (!pointers.size) {
+      hover(bubbleAt(event.clientX, event.clientY))
+    }
+  })
+
+  canvas.addEventListener("pointerleave", () => {
+    hover(null)
+  })
+
+  canvas.addEventListener("pointerdown", event => {
+    if (follow || warp) {
       return
     }
     const panning = canPan()
@@ -546,7 +840,7 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
   }, { passive: false })
 
   window.addEventListener("keydown", event => {
-    if (!active || follow || event.target.closest?.("input, textarea")) {
+    if (!active || follow || warp || event.target.closest?.("input, textarea")) {
       return
     }
     snap = null
@@ -581,7 +875,9 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     },
     decode,
     upload,
+    uploadSlowly,
     present(next, yaw, pitch = 0, { instant = false } = {}) {
+      cancelWarp()
       replace(next)
       view.yaw = yaw
       view.pitch = pitch
@@ -604,6 +900,50 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     discard(unused) {
       gl.deleteTexture(unused)
     },
+    setThumbs(image, { cell, columns }) {
+      if (thumbs) {
+        gl.deleteTexture(thumbs.texture)
+      }
+      const size = [image.width, image.height]
+      thumbs = { texture: upload(image), cell, columns, size }
+      needsDraw = true
+    },
+    setBubbles(list) {
+      const kept = new Map(bubbles.map(bubble => [bubble.name, bubble]))
+      bubbles = list.filter(bubble => bubble.name !== warp?.bubble.name).map(bubble => Object.assign(kept.get(bubble.name) || { radius: 0, seed: Math.random(), glow: 0 }, bubble))
+      if (hovered && !bubbles.includes(hovered)) {
+        hover(null)
+      }
+      needsDraw = true
+    },
+    beginWarp(name) {
+      const bubble = bubbles.find(entry => entry.name === name)
+      if (!bubble) {
+        return false
+      }
+      const now = performance.now()
+      bubbles = bubbles.filter(entry => entry !== bubble)
+      hover(null)
+      warp = { bubble, next: null, grow: 0, fade: 0, growFrom: now, nextAt: 0, done: null }
+      pointers.clear()
+      canvas.classList.remove("dragging")
+      spin = { yaw: 0, pitch: 0 }
+      settling = 0
+      snap = null
+      needsDraw = true
+      return true
+    },
+    finishWarp(next) {
+      if (!warp) {
+        gl.deleteTexture(next)
+        return Promise.resolve(false)
+      }
+      warp.next = next
+      warp.nextAt = performance.now()
+      needsDraw = true
+      return new Promise(resolve => warp.done = resolve)
+    },
+    cancelWarp,
     follow(target) {
       if (target) {
         if (!follow) {

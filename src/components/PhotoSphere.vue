@@ -2,8 +2,8 @@
 import { onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { createSphere } from "../lib/sphere.js"
 
-const props = defineProps({ active: Boolean, boxed: Boolean, faded: Boolean })
-const emit = defineEmits(["heading", "hold", "frame"])
+const props = defineProps({ active: Boolean, boxed: Boolean, faded: Boolean, bubbles: { type: Array, default: () => [] } })
+const emit = defineEmits(["heading", "hold", "frame", "move"])
 const canvas = ref(null)
 const HOLD_MS = 1000
 const pressed = new Set()
@@ -32,8 +32,9 @@ function releaseAll() {
 }
 
 onMounted(() => {
-  sphere = createSphere(canvas.value, { onHeading: (heading, view) => emit("heading", heading, view), onFrame: framed => emit("frame", framed) })
+  sphere = createSphere(canvas.value, { onHeading: (heading, view) => emit("heading", heading, view), onFrame: framed => emit("frame", framed), onBubble: name => emit("move", name) })
   sphere.setActive(props.active)
+  sphere.setBubbles(props.bubbles)
   canvas.value.addEventListener("pointerdown", press)
   addEventListener("pointerup", release)
   addEventListener("pointercancel", release)
@@ -41,6 +42,8 @@ onMounted(() => {
 })
 
 watch(() => props.active, active => sphere?.setActive(active))
+
+watch(() => props.bubbles, bubbles => sphere?.setBubbles(bubbles))
 
 onBeforeUnmount(() => {
   sphere?.destroy()
@@ -51,10 +54,16 @@ onBeforeUnmount(() => {
 })
 
 defineExpose({
-  decode: (url, onProgress) => sphere.decode(url, onProgress),
+  decode: (url, onProgress, blob) => sphere.decode(url, onProgress, blob),
   upload: image => sphere.upload(image),
+  uploadSlowly: image => sphere.uploadSlowly(image),
   present: (texture, yaw, pitch) => sphere.present(texture, yaw, pitch),
+  swap: texture => sphere.swap(texture),
   discard: texture => sphere.discard(texture),
+  setThumbs: (image, grid) => sphere.setThumbs(image, grid),
+  beginWarp: name => sphere.beginWarp(name),
+  finishWarp: texture => sphere.finishWarp(texture),
+  cancelWarp: () => sphere.cancelWarp(),
   setControls: controls => sphere.setControls(controls),
   setBars: bars => sphere.setBars(bars),
   setOutline: value => sphere.setOutline(value),
@@ -105,5 +114,9 @@ defineExpose({
 
 .sphere.following, .sphere.locked.slack.following {
   cursor: default;
+}
+
+.sphere.pointing, .sphere.locked.pointing {
+  cursor: pointer;
 }
 </style>

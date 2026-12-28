@@ -83,6 +83,9 @@ const HEAL_BIAS = 2
 const BEST_GUESSES = "bestGuesses"
 const MISSED = { "Wrong game": "You guessed the wrong game", "Too far away": "Your guess was too far away", "Out of time": "You ran out of time" }
 const ATLAS_RADIUS_METRES = 400
+const MOVE_RADIUS_METRES = 200
+const MOVE_MIN_METRES = 15
+const MOVE_CHOICES = 3
 const MAP_READY_TIMEOUT_MS = 10000
 // the .bigmap opacity transition
 const MAP_FADE_MS = 450
@@ -242,6 +245,10 @@ const infoBar = computed(() => {
   }
   return viewing.value && !viewing.value.loading && (phase.value !== "result" || atlas.value) ? viewing.value : null
 })
+const spot = ref(null)
+const spotLoading = ref(null)
+const nearby = ref([])
+const bubbles = computed(() => playing.value && gameRules.value.moving && !partyLocked.value && !watching.value ? nearby.value : [])
 const sphereActive = computed(() => playing.value || Boolean(viewing.value && !viewing.value.loading))
 const choices = computed(() => pool.value.filter(round => rules.value[round.location] && tribeOn(rules.value, round.tribe)))
 const tribeCounts = computed(() => Object.fromEntries(TRIBES.map(tribe => [tribe.id, pool.value.filter(round => rules.value[round.location] && tribeRules(round.tribe).includes(tribe.id)).length])))
@@ -322,6 +329,12 @@ let statsFor = null
 let presentedRound = -1
 let presentedAtlas = null
 let viewToken = 0
+let spotToken = 0
+let shownSpot = null
+let thumbList = null
+const spotFiles = new Map()
+let thumbsWanted = null
+let thumbsReady = null
 let paused = null
 let introRunning = false
 let beginRound = null
@@ -1431,7 +1444,7 @@ function shareView() {
   if (!game?.party || game.state !== "round" || partyLocked.value || watching.value || !lastCamera) {
     return
   }
-  const view = { yaw: lastCamera.yaw, pitch: lastCamera.pitch, fov: lastCamera.fov, map: minimap.value?.getView() || null, open: panelOpen.value, swap: swapped.value, guess: game.guess ? { x: game.guess.x, y: game.guess.y } : null }
+  const view = { yaw: lastCamera.yaw, pitch: lastCamera.pitch, fov: lastCamera.fov, spot: spot.value, map: minimap.value?.getView() || null, open: panelOpen.value, swap: swapped.value, guess: game.guess ? { x: game.guess.x, y: game.guess.y } : null }
   const text = JSON.stringify([game.index, view])
   if (text !== lastShared) {
     lastShared = text
@@ -1454,6 +1467,7 @@ function watchPlayer(id) {
   watched.value = null
   sphere.value?.follow(id ? true : null)
   if (!id) {
+    showSpot(spot.value, () => !watching.value)
     minimap.value?.follow(null)
     guessMarker?.element.classList.remove("watching")
     if (ownSwap !== null && swapped.value !== ownSwap) {
@@ -1466,6 +1480,7 @@ function watchPlayer(id) {
 function showWatched(view) {
   watched.value = view
   sphere.value?.follow(view)
+  showSpot(view.spot || null, () => watching.value && watched.value === view)
   if (view.map) {
     minimap.value?.follow(view.map)
   }
@@ -1482,6 +1497,138 @@ function showWatched(view) {
   if (view.swap !== swapped.value && !swapFading.value) {
     toggleSwap()
   }
+}
+
+function nearbySpots(current, at) {
+  const round = current.rounds[current.index]
+  const here = pool.value.find(entry => entry.name === at)
+  if (!here) {
+    return []
+  }
+  const taken = new Set(current.rounds.map(entry => entry.name))
+  const names = thumbsReady === round.game ? thumbList.games[round.game] : []
+  return pool.value.filter(entry => entry.game === round.game && entry.name !== at && (entry.name === round.name || !taken.has(entry.name)) && Math.hypot(entry.x - round.x, entry.y - round.y) <= MOVE_RADIUS_METRES).flatMap(entry => {
+    const offset = [entry.x - here.x, entry.y - here.y, entry.z - here.z]
+    const distance = Math.hypot(offset[0], offset[1])
+    const length = Math.hypot(...offset)
+    return distance < MOVE_MIN_METRES ? [] : [{ name: entry.name, dir: offset.map(value => value / length), distance, thumb: names.indexOf(entry.name) }]
+  }).sort((a, b) => a.distance - b.distance).slice(0, MOVE_CHOICES)
+}
+
+async function showThumbs(which) {
+  if (thumbsWanted === which) {
+    return
+  }
+  thumbsWanted = which
+  try {
+    thumbList ??= await fetch("/photospheres/thumbs/thumbs.json", { cache: "no-store" }).then(response => response.ok ? response.json() : Promise.reject(new Error(`thumbs.json: ${response.status}`)))
+    const bitmap = await sphere.value.decode(`/photospheres/thumbs/${which}.avif?v=${thumbList.games[which].length}-${thumbList.cell[0]}`)
+    if (thumbsWanted !== which) {
+      bitmap.close()
+      return
+    }
+    sphere.value.setThumbs(bitmap, { cell: thumbList.cell, columns: thumbList.columns })
+    thumbsReady = which
+    showNearby()
+  } catch (error) {
+    thumbsWanted = null
+    console.warn(error)
+  }
+}
+
+function showNearby() {
+  nearby.value = game?.rules.moving && game.state === "round" ? nearbySpots(game, spot.value || game.rounds[game.index].name) : []
+  const wanted = new Set(nearby.value.map(entry => entry.name))
+  Array.from(spotFiles.keys()).filter(name => !wanted.has(name)).forEach(name => spotFiles.delete(name))
+  nearby.value.forEach(entry => spotFile(entry.name))
+}
+
+function spotFile(name) {
+  if (!spotFiles.has(name)) {
+    const file = fetch(`/photospheres/${name}.avif`, { priority: "low" }).then(response => response.ok ? response.blob() : Promise.reject(new Error(`${name}.avif: ${response.status}`)))
+    file.catch(() => spotFiles.delete(name))
+    spotFiles.set(name, file)
+  }
+  return spotFiles.get(name)
+}
+
+async function showSpot(name, valid, warped = false) {
+  const current = game
+  const index = current?.index
+  const file = name || current?.rounds[index].name
+  if (!current || file === spotLoading.value || !spotLoading.value && name === shownSpot) {
+    if (warped) {
+      sphere.value.cancelWarp()
+    }
+    return false
+  }
+  const token = ++spotToken
+  spotLoading.value = file
+  try {
+    const bitmap = await sphere.value.decode(`/photospheres/${file}.avif`, null, warped ? await spotFile(file) : null)
+    if (token !== spotToken || game !== current || current.index !== index || !valid()) {
+      bitmap.close()
+      if (warped) {
+        sphere.value.cancelWarp()
+      }
+      return false
+    }
+    if (warped) {
+      const texture = await sphere.value.uploadSlowly(bitmap)
+      if (token !== spotToken) {
+        sphere.value.discard(texture)
+        return false
+      }
+      if (!await sphere.value.finishWarp(texture)) {
+        return false
+      }
+    } else {
+      sphere.value.swap(sphere.value.upload(bitmap))
+    }
+    shownSpot = name
+    presentedRound = name ? -1 : index
+    presentedAtlas = null
+    return true
+  } catch (error) {
+    console.warn(error)
+    if (warped) {
+      sphere.value.cancelWarp()
+    }
+    return false
+  } finally {
+    if (token === spotToken) {
+      spotLoading.value = null
+    }
+  }
+}
+
+async function moveTo(name) {
+  const current = game
+  if (!current || current.state !== "round" || !current.rules.moving || spotLoading.value) {
+    return false
+  }
+  const index = current.index
+  const target = name === current.rounds[index].name ? null : name
+  const moved = await showSpot(target, () => current.state === "round" && !partyLocked.value && !watching.value, sphere.value.beginWarp(name))
+  if (moved && game === current && current.index === index) {
+    spot.value = target
+    showNearby()
+  }
+  return moved
+}
+
+async function backToStart() {
+  if (await moveTo(game.rounds[game.index].name)) {
+    sphere.value.refocus()
+  }
+}
+
+function resetSpot() {
+  spotToken++
+  spotLoading.value = null
+  spot.value = null
+  shownSpot = null
+  nearby.value = []
 }
 
 function clearMarkers() {
@@ -1664,6 +1811,10 @@ async function startRound(countdown = true, resumed = false) {
   swapFading.value = false
   prepare(round, current)
   clearMarkers()
+  resetSpot()
+  if (current.rules.moving) {
+    showThumbs(round.game)
+  }
   current.guess = null
   current.loaded = false
   hasGuess.value = false
@@ -1748,6 +1899,8 @@ async function startRound(countdown = true, resumed = false) {
   const revealed = sphere.value.present(round.prepared.texture, round.prepared.view.yaw, round.prepared.view.pitch)
   presentedRound = current.index
   presentedAtlas = null
+  resetSpot()
+  showNearby()
   sphere.value.setControls({ pan: current.rules.pan, zoom: current.rules.zoom })
   sphere.value.setOutline(false)
   sphere.value.setBars(bars.value)
@@ -1859,7 +2012,7 @@ async function restoreGame(saved, { smooth = false, instant = false } = {}) {
   modesPage.value = false
   focusedRound.value = null
   resultsCollapsed.value = false
-  game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(saved.rules), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, started: saved.started ?? (saved.spent ? Date.now() - saved.spent : null), seconds: saved.seconds ?? null, daily: saved.daily || null, dailyScored: Boolean(saved.dailyScored), shared: Boolean(saved.shared), party: saved.party || null, partyYou: saved.partyYou || null, partyRounds: saved.partyRounds || [], partyPlayers: saved.partyPlayers || [], duel: Boolean(saved.duel), duelState: saved.duelState || null, pending: null }
+  game = { rounds: saved.rounds, index: saved.index, total: saved.total, results: saved.results, state: saved.state, guess: null, rules: fullRules(Object.assign({ moving: false }, saved.rules)), games: saved.games, seed: saved.seed, id: saved.id, time: saved.time || 0, started: saved.started ?? (saved.spent ? Date.now() - saved.spent : null), seconds: saved.seconds ?? null, daily: saved.daily || null, dailyScored: Boolean(saved.dailyScored), shared: Boolean(saved.shared), party: saved.party || null, partyYou: saved.partyYou || null, partyRounds: saved.partyRounds || [], partyPlayers: saved.partyPlayers || [], duel: Boolean(saved.duel), duelState: saved.duelState || null, pending: null }
   duelGame.value = game.duel
   duelView.value = game.duelState
   gameRules.value = game.rules
@@ -3041,7 +3194,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="#sphere-box" defer :disabled="!swapView">
-    <PhotoSphere ref="sphere" :active="sphereActive" :boxed="swapView" :faded="swapFading" @heading="setHeading" @hold="value => holding = value" @frame="value => framed = value" />
+    <PhotoSphere ref="sphere" :active="sphereActive" :boxed="swapView" :faded="swapFading" :bubbles="bubbles" @move="moveTo" @heading="setHeading" @hold="value => holding = value" @frame="value => framed = value" />
   </Teleport>
   <div id="map-full" class="map-full" :class="{ shown: swapView }" :inert="Boolean(watching)"></div>
   <GameHud :time="timeLeft" :round="status.index" :count="status.count" :score="status.total" :duel="duelPlayers" :rush="duelRush" :stake="duelStake" :heading="heading" :hidden="!isRound" :viewing="Boolean(viewing && !viewing.loading)" :clear="clearView" :mode="gameMode" :compass="gameRules.compass" :swapped="swapView" :faded="swapFading" />
@@ -3052,6 +3205,7 @@ onBeforeUnmount(() => {
   </GuessPanel>
   <SpectateBar v-if="partyGame && party.state" :players="party.state.players" :you="party.state.you" :watching="watching" :shown="spectating && !clearView" @watch="watchPlayer" />
   <PartyGuessed v-if="partyGame && party.state" :players="party.state.players" :you="party.state.you" :shown="isRound && !intro && party.state.phase === `round` && !clearView" :raised="framed && !swapView" />
+  <button class="secondary back-to-start" :class="{ shown: bubbles.length && spot, raised: framed && !swapView, 'out-of-view': clearView }" type="button" :disabled="Boolean(spotLoading)" @click="backToStart">Back to start</button>
   <button class="icon-button bars-toggle" :class="{ shown: isRound && framed && !swapView, 'out-of-view': clearView }" type="button" :title="barsTitle" :aria-label="barsTitle" @click="toggleBars">
     <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">
       <path v-if="bars" d="M1.5 5.5v-3h3M11.5 2.5h3v3M14.5 10.5v3h-3M4.5 13.5h-3v-3" />
@@ -3259,6 +3413,42 @@ onBeforeUnmount(() => {
 @media (hover: none), (max-width: 640px) {
   .bars-toggle {
     bottom: 76px;
+  }
+}
+
+.back-to-start {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  padding: 8px 14px;
+  font-size: 13px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s ease, visibility 0s linear 0.3s;
+}
+
+.back-to-start.raised {
+  bottom: 58px;
+}
+
+.back-to-start.shown {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.3s ease;
+}
+
+.back-to-start.shown.out-of-view {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (hover: none), (max-width: 640px) {
+  .back-to-start {
+    bottom: 76px;
+  }
+
+  .back-to-start.raised {
+    bottom: 118px;
   }
 }
 

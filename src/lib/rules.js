@@ -4,7 +4,8 @@ export const RULES = [
   { id: "compass", name: "Compass", detail: "Which way you are facing" },
   { id: "icons", name: "Map icons", detail: "Campfires, machine sites and more" },
   { id: "map3d", name: "3D map", detail: "Orbit the map in 3D" },
-  { id: "readouts", name: "Scale and elevation", detail: "Map distance and ground height" }
+  { id: "readouts", name: "Scale and elevation", detail: "Map distance and ground height" },
+  { id: "moving", name: "Moving around", detail: "Step to nearby photospheres" }
 ]
 
 export const LOCATIONS = [
@@ -37,14 +38,15 @@ export const TRIBES = [
 // keys are the ids build_tribes.py makes from the tribe painter's names
 export const SHARED_TRIBES = { tenakthAllClans: ["tribeTenakthLowlandClan", "tribeTenakthDesertClan", "tribeTenakthSkyClan"] }
 
-const SETTINGS = RULES.concat(LOCATIONS, TRIBES)
+// seed bits follow this order, so new settings only ever go on the end
+const SETTINGS = RULES.slice(0, 6).concat(LOCATIONS, TRIBES, RULES.slice(6))
 const ALL = Object.fromEntries(SETTINGS.map(setting => [setting.id, true]))
 
-export const MODE_RULES = { easy: ALL, normal: Object.assign({}, ALL, { icons: false, map3d: false }), hard: Object.assign({}, ALL, { pan: false, zoom: false, icons: false, map3d: false, readouts: false }) }
+export const MODE_RULES = { easy: ALL, normal: Object.assign({}, ALL, { icons: false, map3d: false, moving: false }), hard: Object.assign({}, ALL, { pan: false, zoom: false, icons: false, map3d: false, readouts: false, moving: false }) }
 
 export const MODES = [
   { id: "easy", name: "Easy", summary: "Everything on" },
-  { id: "normal", name: "Normal", summary: "No map icons or 3D map" },
+  { id: "normal", name: "Normal", summary: "No map icons, 3D map or moving" },
   { id: "hard", name: "Hard", summary: "Fixed view, compass only" },
   { id: "custom", name: "Custom", summary: "Choose what you get" }
 ]

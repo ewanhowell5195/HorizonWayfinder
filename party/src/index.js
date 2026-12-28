@@ -180,7 +180,7 @@ export class Party extends DurableObject {
     if (!game || (this.room.phase !== "intro" && this.room.phase !== "round") || message.round !== game.index || !view || ![view.yaw, view.pitch, view.fov].every(finite)) {
       return
     }
-    const clean = { round: game.index, yaw: view.yaw, pitch: view.pitch, fov: view.fov, map: cleanMapView(view.map), open: Boolean(view.open), swap: Boolean(view.swap), guess: point(view.guess) }
+    const clean = { round: game.index, yaw: view.yaw, pitch: view.pitch, fov: view.fov, spot: typeof view.spot === "string" && /^[0-9]{8}-[0-9]{6}$/.test(view.spot) ? view.spot : null, map: cleanMapView(view.map), open: Boolean(view.open), swap: Boolean(view.swap), guess: point(view.guess) }
     socket.serializeAttachment(Object.assign(socket.deserializeAttachment(), { view: clean }))
     const results = game.results[game.index]
     if (player.id in results) {

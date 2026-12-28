@@ -4,4 +4,5 @@ tools/
 import/captures/
 import/encoder/target/
 import/latest.json
+import/thumbs/
 .wrangler/
