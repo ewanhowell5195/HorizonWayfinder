@@ -12,14 +12,22 @@ import pretty_json
 SPHERES = ROOT / "public" / "photospheres"
 OUT = SPHERES / "thumbs"
 CACHE = ROOT / "import" / "thumbs"
+MIDS = SPHERES / "mid"
 CELL = (128, 64)
 COLUMNS = 32
 QUALITY = 70
+MID = (1024, 512)
+MID_QUALITY = 60
 
 
 def shrink(path):
     with Image.open(path) as image:
         return image.convert("RGB").resize(CELL, Image.Resampling.BOX).tobytes()
+
+
+def middle(path):
+    with Image.open(path) as image:
+        image.convert("RGB").resize(MID, Image.Resampling.LANCZOS).save(MIDS / path.name, quality=MID_QUALITY)
 
 
 def cells(game):
@@ -44,8 +52,16 @@ def main():
     index = json.loads((SPHERES / "photospheres.json").read_text("utf-8"))
     OUT.mkdir(exist_ok=True)
     CACHE.mkdir(exist_ok=True)
+    MIDS.mkdir(exist_ok=True)
     listing = {"cell": list(CELL), "columns": COLUMNS, "games": {}}
+    everything = {name for spheres in index.values() for name in spheres}
+    for stale in MIDS.glob("*.avif"):
+        if stale.stem not in everything:
+            stale.unlink()
     with ProcessPoolExecutor() as workers:
+        missing = [SPHERES / f"{name}.avif" for name in sorted(everything) if not (MIDS / f"{name}.avif").exists()]
+        list(workers.map(middle, missing, chunksize=4))
+        print(f"{len(missing)} new mids")
         for game, spheres in index.items():
             names = sorted(spheres)
             found = cells(game)
