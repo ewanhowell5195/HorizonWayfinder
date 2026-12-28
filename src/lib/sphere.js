@@ -12,7 +12,7 @@ const LOW_MEMORY_SIZE = 4096
 const REVEAL_SECONDS = 1.2
 const HATCH_SCREEN_PX = 600
 const REVEAL_BAND = 0.5
-const LOW_MEMORY = typeof matchMedia === "function" && ((navigator.deviceMemory ?? 8) <= 4 || matchMedia("(pointer: coarse)").matches)
+export const LOW_MEMORY = typeof matchMedia === "function" && ((navigator.deviceMemory ?? 8) <= 4 || matchMedia("(pointer: coarse)").matches)
 const FRAME_ASPECT = 16 / 9
 const WIDE_LIMIT = 2.1
 const BASE_FOV = 75
@@ -88,6 +88,30 @@ const fragmentSource = `#version 300 es
 
 export function lockedSpan(aspect) {
   return Math.tan(BASE_FOV * Math.PI / 360) * (aspect >= FRAME_ASPECT && aspect <= WIDE_LIMIT ? aspect : FRAME_ASPECT)
+}
+
+export async function fetchImage(url, onProgress) {
+  const response = await fetch(url)
+  if (!response.ok) {
+    throw new Error(`${url}: ${response.status}`)
+  }
+  const total = Number(response.headers.get("Content-Length")) || 0
+  if (!onProgress || !total || !response.body) {
+    return response.blob()
+  }
+  const reader = response.body.getReader()
+  const chunks = []
+  let received = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) {
+      break
+    }
+    chunks.push(value)
+    received += value.length
+    onProgress(received / total)
+  }
+  return new Blob(chunks, { type: response.headers.get("Content-Type") || "image/avif" })
 }
 
 export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 2 - 0.001, pageScroll = false } = {}) {
@@ -227,30 +251,8 @@ export function createSphere(canvas, { onHeading, onFrame, maxPitch = Math.PI / 
     return resized
   }
 
-  async function decode(url, onProgress) {
-    const response = await fetch(url)
-    if (!response.ok) {
-      throw new Error(`${url}: ${response.status}`)
-    }
-    const total = Number(response.headers.get("Content-Length")) || 0
-    let blob
-    if (onProgress && total && response.body) {
-      const reader = response.body.getReader()
-      const chunks = []
-      let received = 0
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) {
-          break
-        }
-        chunks.push(value)
-        received += value.length
-        onProgress(received / total)
-      }
-      blob = new Blob(chunks, { type: response.headers.get("Content-Type") || "image/avif" })
-    } else {
-      blob = await response.blob()
-    }
+  async function decode(url, onProgress, given = null) {
+    const blob = given ?? await fetchImage(url, onProgress)
     onProgress?.(1)
     const bitmap = await fitToTexture(await createImageBitmap(blob))
     sources.set(bitmap, url)

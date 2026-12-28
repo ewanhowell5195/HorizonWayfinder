@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue"
 import { plural } from "../lib/game.js"
 import { useMedia } from "../lib/media.js"
+import { releasePreview } from "../lib/areaPreview.js"
 import { LOCATIONS } from "../lib/rules.js"
 import AreaPreview from "./AreaPreview.vue"
 import AreaRules from "./AreaRules.vue"
@@ -19,6 +20,11 @@ const GAMES = [
 const props = defineProps({ visible: Boolean, ready: Boolean, counts: Object, locationCounts: Object, available: Number, games: String, preview: String, lit: Array, litTribes: Array, tribeAreas: Object, frames: Object, tribes: Array, tribeFilter: Boolean, tribeCounts: Object, matched: Boolean, customRules: Object, seed: String, seedError: String, phone: Boolean, party: Boolean })
 const emit = defineEmits(["games", "rule", "tribe-filter", "next", "seed", "customise"])
 const seedText = ref(props.seed || "")
+watch(() => props.visible, visible => {
+  if (!visible) {
+    ["hzd", "hfw"].forEach(releasePreview)
+  }
+})
 const custom = computed(() => props.games === "custom")
 const inlineRules = computed(() => custom.value && !props.phone)
 const customising = computed(() => custom.value && props.phone)
@@ -128,7 +134,7 @@ function playSeed() {
         <div :key="maps.join()" :ref="observeMaps" class="maps" :class="{ cramped: mapsBox.width < 200 }" aria-hidden="true">
           <div class="map-row" :class="{ placed: placement }">
             <div v-for="(game, n) in maps" :key="game" class="map" :style="placement?.[n]">
-              <AreaPreview :game="game" :areas="areas[game]" :lit="lit" :lit-tribes="litTribes" :tribe-areas="tribeAreas?.[game] || null" @size="size => measure(game, size)" />
+              <AreaPreview :game="game" :active="visible" :areas="areas[game]" :lit="lit" :lit-tribes="litTribes" :tribe-areas="tribeAreas?.[game] || null" @size="size => measure(game, size)" />
             </div>
           </div>
         </div>

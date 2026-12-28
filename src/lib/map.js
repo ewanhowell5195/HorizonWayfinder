@@ -30,10 +30,9 @@ const QUAD_PIXELS = { flat: 16, relief: 8 }
 const TILE_PIXELS = 1024
 const MAX_INFLIGHT = 6
 const MAX_TILES = 96
-const LOW_MEMORY_TILES = 32
+const LOW_MEMORY_TILES = 16
 const LOW_MEMORY = (navigator.deviceMemory ?? 8) <= 4 || matchMedia("(pointer: coarse)").matches
 const HIDDEN_CHECK_FRAMES = 60
-const KEEP_LEVELS = 3
 const LOD_SCALE = 0.85
 const UPLOAD_BUDGET_MS = 4
 const PREFETCH_CHILDREN = 16
@@ -697,7 +696,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       entry.color = uploadTexture(bitmap, { single: false, mipmaps: true, wrap: gl.CLAMP_TO_EDGE })
       entry.depth = uploadHeights(entry.heights)
       entry.state = "ready"
-      if (entry.level < entry.layer.levels - KEEP_LEVELS) {
+      if (entry.level < entry.layer.kept) {
         evictable++
       }
       needsDraw = true
@@ -708,7 +707,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
     if (evictable <= limit) {
       return
     }
-    const ready = Array.from(cache.values()).filter(entry => entry.state === "ready" && entry.level < entry.layer.levels - KEEP_LEVELS && entry.used < frame)
+    const ready = Array.from(cache.values()).filter(entry => entry.state === "ready" && entry.level < entry.layer.kept && entry.used < frame)
     let excess = ready.length - limit
     if (excess <= 0) {
       return
@@ -1430,6 +1429,7 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       return
     }
     resize()
+    processUploads()
     if (!layers.length || !canvas.width || !canvas.height) {
       return
     }
@@ -1441,7 +1441,6 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
       pendingFit = null
     }
     step(now)
-    processUploads()
     if (hoverMoved && !needsDraw) {
       hoverMoved = false
       updateHover()
@@ -2001,6 +2000,19 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
     return { x: layer.offset[0] + worldX / UNIT_METRES, y: layer.offset[1] + worldY / UNIT_METRES, layer }
   }
 
+  function overviewLevel(layer) {
+    const box = tileExtent(layer.game)
+    const ratio = Math.min(window.devicePixelRatio || 1, 2)
+    const [long, short] = [Math.max(screen.width, screen.height) * ratio, Math.min(screen.width, screen.height) * ratio]
+    const [wide, tall] = [box.maxX - box.minX, box.maxY - box.minY]
+    const density = Math.max(Math.min(long / wide, short / tall), Math.min(short / wide, long / tall))
+    let level = layer.levels - 1
+    while (level > 0 && tileSize(level) * layer.scale * density > TILE_PIXELS * LOD_SCALE) {
+      level--
+    }
+    return level
+  }
+
   function tileExtent(game) {
     const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity }
     for (const layer of layers.filter(layer => !game || layer.game === game)) {
@@ -2135,7 +2147,8 @@ export async function createMap(container, { root, onPick, onTap, onHover, onVie
   layers = await Promise.all(world.layers.map((config, index) => loadLayer(config, world.games, masks, index)))
   extent = tileExtent()
   for (const layer of layers) {
-    for (let level = layer.levels - 1; level >= layer.levels - KEEP_LEVELS; level--) {
+    layer.kept = overviewLevel(layer)
+    for (let level = layer.levels - 1; level >= layer.kept; level--) {
       const count = Math.ceil(layer.domain.tiles / tileSize(level))
       for (let j = 0; j < count; j++) {
         for (let i = 0; i < count; i++) {

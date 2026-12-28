@@ -42,7 +42,7 @@ import { landBoxes, loadTribes, tribeAt } from "./lib/tribes.js"
 import { decodeScore, decodeSeed, encodeSeed, seededRandom, seedLink } from "./lib/seed.js"
 import { useMedia } from "./lib/media.js"
 import { codeView, pickView, viewCode } from "./lib/view.js"
-import { lockedSpan } from "./lib/sphere.js"
+import { fetchImage, lockedSpan } from "./lib/sphere.js"
 import { dailyDay, dailyKey, dailyName, dailyOfParams, dailyPath, dailyQuery, dayLabel, fetchDaily, fetchDailyHistory, firstDay, isHard, keyDay, postDaily, todayUtc, yesterdayUtc } from "./lib/daily.js"
 import { decodeGuesses, decodeResults, decodeSeconds, encodeResults, guessCode, resultsPath } from "./lib/results.js"
 
@@ -1523,11 +1523,19 @@ async function loadPool() {
   }
 }
 
-function preload(index) {
+function preload(index, decode = true) {
   const round = game?.rounds[index]
-  if (round && !round.image) {
+  if (!round) {
+    return
+  }
+  const url = `/photospheres/${round.name}.avif`
+  if (!round.blob) {
     round.progress = 0
-    round.image = sphere.value.decode(`/photospheres/${round.name}.avif`, progress => round.progress = progress)
+    round.blob = fetchImage(url, progress => round.progress = progress)
+    round.blob.catch(error => console.warn(error))
+  }
+  if (decode && !round.image) {
+    round.image = round.blob.then(blob => sphere.value.decode(url, null, blob))
     round.image.then(bitmap => round.bitmap = bitmap, error => console.warn(error))
   }
 }
@@ -1745,6 +1753,7 @@ async function startRound(countdown = true, resumed = false) {
   sphere.value.setBars(bars.value)
   round.prepared = null
   round.image = null
+  round.blob = null
   introRunning = false
   intro.value = false
   resuming.value = false
@@ -1752,7 +1761,7 @@ async function startRound(countdown = true, resumed = false) {
   const next = current.index + 1
   await revealed
   if (game === current) {
-    preload(next)
+    preload(next, false)
   }
 }
 
@@ -2849,6 +2858,13 @@ onMounted(async () => {
 })
 
 watch(swapView, swapped => minimap.value?.setBottomInset(swapped ? 0 : MINIMAP_TUCK))
+watch(isMenu, menu => {
+  if (menu && sphere.value && paused?.phase !== "round") {
+    sphere.value.swap(null)
+    presentedRound = -1
+    presentedAtlas = null
+  }
+})
 
 const stopParty = onParty(applyParty)
 const stopPartyView = onPartyView((id, view) => {

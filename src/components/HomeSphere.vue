@@ -1,7 +1,7 @@
 <script setup>
   import { onBeforeUnmount, onMounted, ref, watch } from "vue"
   import { createCompass } from "../lib/compass.js"
-  import { createSphere } from "../lib/sphere.js"
+  import { LOW_MEMORY, createSphere } from "../lib/sphere.js"
 
   const props = defineProps({ active: Boolean })
   const IMAGE = "/about/sphere.avif"
@@ -15,15 +15,17 @@
   let sphere = null
   let shown = false
   let sharpened = false
+  let loads = 0
   const observers = []
 
   function sharpen() {
-    if (sharpened || !shown || !seen.value) {
+    if (LOW_MEMORY || sharpened || !shown || !seen.value) {
       return
     }
     sharpened = true
+    const mine = loads
     sphere.decode(FULL).then(bitmap => {
-      if (sphere) {
+      if (sphere && mine === loads) {
         sphere.swap(sphere.upload(bitmap))
       } else {
         bitmap.close()
@@ -32,8 +34,9 @@
   }
 
   function load() {
+    const mine = ++loads
     sphere?.decode(IMAGE).then(bitmap => {
-      if (sphere) {
+      if (sphere && mine === loads) {
         sphere.present(sphere.upload(bitmap), 0, 0, { instant: true })
         shown = true
         sharpen()
@@ -41,6 +44,19 @@
         bitmap.close()
       }
     }, error => console.warn(error))
+  }
+
+  function start() {
+    if (props.active) {
+      load()
+    }
+  }
+
+  function release() {
+    loads++
+    shown = false
+    sharpened = false
+    sphere?.swap(null)
   }
 
   function update() {
@@ -61,9 +77,9 @@
     sphere.setActive(false)
     sphere.setControls({ pan: true, zoom: false })
     if (document.readyState === "complete") {
-      load()
+      start()
     } else {
-      window.addEventListener("load", load, { once: true })
+      window.addEventListener("load", start, { once: true })
     }
     observe({ threshold: [0, 0.2] }, entry => {
       seen.value = entry.intersectionRatio >= 0.2
@@ -72,10 +88,17 @@
     })
   })
 
-  watch(() => props.active, update)
+  watch(() => props.active, active => {
+    if (!active) {
+      release()
+    } else if (!shown && document.readyState === "complete") {
+      load()
+    }
+    update()
+  })
 
   onBeforeUnmount(() => {
-    window.removeEventListener("load", load)
+    window.removeEventListener("load", start)
     observers.forEach(observer => observer.disconnect())
     sphere?.destroy()
     sphere = null

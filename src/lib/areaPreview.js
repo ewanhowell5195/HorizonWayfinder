@@ -255,6 +255,17 @@ export function previewFor(game, areaIds) {
   return previews.get(game)
 }
 
+export function releasePreview(game) {
+  previews.get(game)?.preview.destroy()
+  previews.delete(game)
+  if (!previews.size) {
+    for (const image of images.values()) {
+      image.then(({ source }) => source.close?.(), () => {})
+    }
+    images.clear()
+  }
+}
+
 function createAreaPreview(canvas, { onSize } = {}) {
   const gl = canvas.getContext("webgl2", { premultipliedAlpha: true, alpha: true, antialias: false })
   if (!gl) {
