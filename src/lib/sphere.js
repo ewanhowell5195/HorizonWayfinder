@@ -889,8 +889,9 @@ export function createSphere(canvas, { onHeading, onFrame, onBubble, maxPitch = 
     for (const bubble of bubbles) {
       const target = bubble === hovered && !warp ? 1 : 0
       bubble.glow = target > bubble.glow ? Math.min(bubble.glow + change, 1) : Math.max(bubble.glow - change, 0)
-      bubble.fade = warp ? Math.max(bubble.fade - fading, 0) : Math.min(bubble.fade + fading, 1)
+      bubble.fade = warp || bubble.leaving ? Math.max(bubble.fade - fading, 0) : Math.min(bubble.fade + fading, 1)
     }
+    bubbles = bubbles.filter(bubble => !bubble.leaving || bubble.fade > 0)
   }
 
   function pointAt(clientX, clientY) {
@@ -913,6 +914,9 @@ export function createSphere(canvas, { onHeading, onFrame, onBubble, maxPitch = 
     const { plane, forward, right, up } = pointAt(clientX, clientY)
     const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
     const hits = bubbles.filter(bubble => {
+      if (bubble.leaving) {
+        return false
+      }
       const depth = dot(bubble.dir, forward)
       return depth >= 0.05 && Math.hypot(plane[0] - dot(bubble.dir, right) / depth, plane[1] - dot(bubble.dir, up) / depth) < Math.tan(bubble.radius) / depth
     })
@@ -1201,14 +1205,16 @@ export function createSphere(canvas, { onHeading, onFrame, onBubble, maxPitch = 
     },
     setBubbles(list) {
       const kept = new Map(bubbles.map(bubble => [bubble.name, bubble]))
-      bubbles = list.filter(bubble => bubble.name !== warp?.bubble.name).map(bubble => Object.assign(kept.get(bubble.name) || { radius: 0, seed: Math.random(), glow: 0, fade: 0 }, bubble))
-      if (hovered && !bubbles.includes(hovered)) {
+      const next = list.filter(bubble => bubble.name !== warp?.bubble.name).map(bubble => Object.assign(kept.get(bubble.name) || { radius: 0, seed: Math.random(), glow: 0, fade: 0 }, bubble, { leaving: false }))
+      const names = new Set(next.map(bubble => bubble.name))
+      bubbles = next.concat(bubbles.filter(bubble => !names.has(bubble.name) && bubble.fade > 0).map(bubble => Object.assign(bubble, { leaving: true })))
+      if (hovered && !next.includes(hovered)) {
         hover(null)
       }
       needsDraw = true
     },
     beginWarp(name) {
-      const bubble = bubbles.find(entry => entry.name === name)
+      const bubble = bubbles.find(entry => entry.name === name && !entry.leaving)
       if (!bubble) {
         return false
       }
