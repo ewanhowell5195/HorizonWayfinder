@@ -1594,7 +1594,7 @@ function showNearby() {
   const index = spotRound()
   const round = index === null ? null : game.rounds[index]
   const here = round ? null : atlasSpot()
-  const group = round ? spotGroup(game, round) : here ? [here.name].concat(pickSpots(here, atlasRounds.value, ATLAS_CHOICES).map(entry => entry.name)) : []
+  const group = round ? spotGroup(game, round) : here ? [here.name].concat(pickSpots(here, devMode.value ? pool.value : foundRounds.value, ATLAS_CHOICES).map(entry => entry.name)) : []
   nearby.value = round ? nearbySpots(spot.value || round.name, group) : here ? nearbySpots(here.name, group) : []
   const wanted = new Set(nearby.value.map(entry => entry.name))
   Array.from(spotFiles.keys()).filter(name => !wanted.has(name)).forEach(name => spotFiles.delete(name))
