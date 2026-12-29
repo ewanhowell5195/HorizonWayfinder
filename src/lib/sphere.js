@@ -1213,7 +1213,7 @@ export function createSphere(canvas, { onHeading, onFrame, onBubble, maxPitch = 
       }
       needsDraw = true
     },
-    beginWarp(name) {
+    beginWarp(name, centred = false) {
       const bubble = bubbles.find(entry => entry.name === name && !entry.leaving)
       if (!bubble) {
         return false
@@ -1221,7 +1221,8 @@ export function createSphere(canvas, { onHeading, onFrame, onBubble, maxPitch = 
       const now = performance.now()
       bubbles = bubbles.filter(entry => entry !== bubble)
       hover(null)
-      warp = { bubble, next: null, grow: 0, fade: 0, growFrom: now, nextAt: 0, done: null }
+      const shape = centred ? Object.assign({}, bubble, { dir: [Math.sin(view.yaw) * Math.cos(view.pitch), Math.cos(view.yaw) * Math.cos(view.pitch), Math.sin(view.pitch)] }) : bubble
+      warp = { bubble: shape, next: null, grow: 0, fade: 0, growFrom: now, nextAt: 0, done: null }
       pointers.clear()
       canvas.classList.remove("dragging")
       spin = { yaw: 0, pitch: 0 }

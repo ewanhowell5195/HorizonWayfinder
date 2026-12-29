@@ -1727,7 +1727,7 @@ function toggleAtlasBubbles() {
   showNearby()
 }
 
-async function moveTo(name) {
+async function moveTo(name, centred = false) {
   if (atlasSpot()) {
     return moveAtlas(name)
   }
@@ -1739,7 +1739,7 @@ async function moveTo(name) {
   const target = name === current.rounds[index].name ? null : name
   const token = viewToken
   const valid = current.state === "round" ? () => current.state === "round" && !partyLocked.value && !watching.value : () => viewToken === token && viewedRound.value === index
-  const moved = await showSpot(target, valid, sphere.value.beginWarp(name), index)
+  const moved = await showSpot(target, valid, sphere.value.beginWarp(name, centred), index)
   if (moved && game === current && spotRound() === index) {
     spot.value = target
     showNearby()
@@ -1747,10 +1747,8 @@ async function moveTo(name) {
   return moved
 }
 
-async function backToStart() {
-  if (await moveTo(game.rounds[spotRound()].name)) {
-    sphere.value.refocus()
-  }
+function backToStart() {
+  return moveTo(game.rounds[spotRound()].name, true)
 }
 
 function resetSpot() {

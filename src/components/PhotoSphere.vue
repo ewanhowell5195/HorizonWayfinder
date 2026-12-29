@@ -63,7 +63,7 @@ defineExpose({
   setThumbs: (image, grid) => sphere.setThumbs(image, grid),
   setDetail: (name, image) => sphere.setDetail(name, image),
   keepDetails: names => sphere.keepDetails(names),
-  beginWarp: name => sphere.beginWarp(name),
+  beginWarp: (name, centred) => sphere.beginWarp(name, centred),
   finishWarp: texture => sphere.finishWarp(texture),
   cancelWarp: () => sphere.cancelWarp(),
   setControls: controls => sphere.setControls(controls),
