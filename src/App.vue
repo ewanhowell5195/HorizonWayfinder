@@ -83,10 +83,9 @@ const HEAL_BIAS = 2
 const BEST_GUESSES = "bestGuesses"
 const MISSED = { "Wrong game": "You guessed the wrong game", "Too far away": "Your guess was too far away", "Out of time": "You ran out of time" }
 const ATLAS_RADIUS_METRES = 400
-const MOVE_RADIUS_METRES = 200
 const MOVE_MIN_METRES = 15
 const MOVE_CHOICES = 3
-const MOVE_SPREAD = 0.4
+const MOVE_SPREAD_METRES = 80
 const ATLAS_CHOICES = 5
 const ATLAS_BUBBLES = "atlasBubbles"
 const MAP_READY_TIMEOUT_MS = 10000
@@ -1518,9 +1517,9 @@ function pickSpots(origin, candidates, count) {
   function cost(entry) {
     const gaps = picked.map(member => Math.abs(Math.atan2(Math.sin(bearing(entry) - bearing(member)), Math.cos(bearing(entry) - bearing(member)))))
     const spread = gaps.length ? Math.min(Math.min(...gaps) / (Math.PI / 2), 1) : 1
-    return Math.hypot(entry.x - origin.x, entry.y - origin.y) / MOVE_RADIUS_METRES - MOVE_SPREAD * spread
+    return Math.hypot(entry.x - origin.x, entry.y - origin.y) - MOVE_SPREAD_METRES * spread
   }
-  let left = candidates.filter(entry => entry.game === origin.game && entry.name !== origin.name && Math.hypot(entry.x - origin.x, entry.y - origin.y) <= MOVE_RADIUS_METRES)
+  let left = candidates.filter(entry => entry.game === origin.game && entry.name !== origin.name)
   while (picked.length < count) {
     left = left.filter(entry => [origin].concat(picked).every(member => Math.hypot(entry.x - member.x, entry.y - member.y) >= MOVE_MIN_METRES))
     if (!left.length) {
