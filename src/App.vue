@@ -3393,7 +3393,7 @@ onBeforeUnmount(() => {
     </FinalResults>
   </Transition>
   <Transition name="card">
-    <div v-if="infoBar" class="panel viewing" :class="{ mapped: infoBar.focus && !viewing && !atlas, covered: infoBar.focus && !viewing && !atlas && narrow && !resultsCollapsed }" :style="{ '--focus-peek': `${focusPeek}px` }">
+    <div v-if="infoBar" class="panel viewing" :class="{ mapped: infoBar.focus && !viewing && !atlas, covered: infoBar.focus && !viewing && !atlas && narrow && !resultsCollapsed, 'out-of-view': clearView && Boolean(viewing) }" :style="{ '--focus-peek': `${focusPeek}px` }">
       <span>{{ infoBar.title }} photosphere</span>
       <span v-if="infoBar.unfound" class="viewing-best">You haven't found this one yet</span>
       <span v-else-if="typeof infoBar.best === `number`" class="viewing-best">Your closest guess <strong>{{ formatDistance(infoBar.best) }}</strong></span>
@@ -3683,6 +3683,7 @@ onBeforeUnmount(() => {
   gap: 16px;
   padding: 8px 8px 8px 18px;
   transform: translateX(-50%);
+  transition: opacity 0.3s ease;
 }
 
 .viewing span {
@@ -3711,7 +3712,7 @@ onBeforeUnmount(() => {
   font-size: inherit;
 }
 
-.viewing.covered {
+.viewing.covered, .viewing.out-of-view {
   opacity: 0;
   pointer-events: none;
 }
