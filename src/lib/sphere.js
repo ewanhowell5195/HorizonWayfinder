@@ -265,6 +265,16 @@ export function lockedSpan(aspect) {
   return Math.tan(BASE_FOV * Math.PI / 360) * (aspect >= FRAME_ASPECT && aspect <= WIDE_LIMIT ? aspect : FRAME_ASPECT)
 }
 
+export function inLockedFrame(dir, yaw, pitch, share) {
+  const forward = [Math.sin(yaw) * Math.cos(pitch), Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch)]
+  const right = [Math.cos(yaw), -Math.sin(yaw), 0]
+  const up = [right[1] * forward[2], -right[0] * forward[2], right[0] * forward[1] - right[1] * forward[0]]
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  const depth = dot(dir, forward)
+  const tanHalf = Math.tan(BASE_FOV * Math.PI / 360)
+  return depth > 0 && Math.abs(dot(dir, right) / depth) < tanHalf * FRAME_ASPECT * share && Math.abs(dot(dir, up) / depth) < tanHalf * share
+}
+
 const STRIP_WORKER = `
   async function decodePixels(image, limit) {
     let source = image

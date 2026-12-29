@@ -42,7 +42,7 @@ import { landBoxes, loadTribes, tribeAt } from "./lib/tribes.js"
 import { decodeScore, decodeSeed, encodeSeed, seededRandom, seedLink } from "./lib/seed.js"
 import { useMedia } from "./lib/media.js"
 import { codeView, pickView, viewCode } from "./lib/view.js"
-import { fetchImage, lockedSpan } from "./lib/sphere.js"
+import { fetchImage, inLockedFrame, lockedSpan } from "./lib/sphere.js"
 import { dailyDay, dailyKey, dailyName, dailyOfParams, dailyPath, dailyQuery, dayLabel, fetchDaily, fetchDailyHistory, firstDay, isHard, keyDay, postDaily, todayUtc, yesterdayUtc } from "./lib/daily.js"
 import { decodeGuesses, decodeResults, decodeSeconds, encodeResults, guessCode, resultsPath } from "./lib/results.js"
 
@@ -86,6 +86,8 @@ const ATLAS_RADIUS_METRES = 400
 const MOVE_MIN_METRES = 15
 const MOVE_CHOICES = 3
 const MOVE_SPREAD_METRES = 80
+const MOVE_IN_VIEW = 2
+const MOVE_FRAME_SHARE = 0.85
 const ATLAS_CHOICES = 5
 const ATLAS_BUBBLES = "atlasBubbles"
 const MAP_READY_TIMEOUT_MS = 10000
@@ -1511,7 +1513,7 @@ function showWatched(view) {
   }
 }
 
-function pickSpots(origin, candidates, count) {
+function pickSpots(origin, candidates, count, seen = null) {
   const picked = []
   const bearing = entry => Math.atan2(entry.y - origin.y, entry.x - origin.x)
   function cost(entry) {
@@ -1522,10 +1524,12 @@ function pickSpots(origin, candidates, count) {
   let left = candidates.filter(entry => entry.game === origin.game && entry.name !== origin.name)
   while (picked.length < count) {
     left = left.filter(entry => [origin].concat(picked).every(member => Math.hypot(entry.x - member.x, entry.y - member.y) >= MOVE_MIN_METRES))
-    if (!left.length) {
+    const visible = seen && picked.filter(seen).length < MOVE_IN_VIEW ? left.filter(seen) : []
+    const from = visible.length ? visible : left
+    if (!from.length) {
       break
     }
-    picked.push(left.reduce((a, b) => cost(b) < cost(a) ? b : a))
+    picked.push(from.reduce((a, b) => cost(b) < cost(a) ? b : a))
   }
   return picked
 }
@@ -1533,7 +1537,9 @@ function pickSpots(origin, candidates, count) {
 function spotGroup(current, round) {
   if (!round.spots && pool.value.length) {
     const taken = new Set(current.rounds.map(entry => entry.name))
-    round.spots = [round.name].concat(pickSpots(round, pool.value.filter(entry => !taken.has(entry.name)), MOVE_CHOICES).map(entry => entry.name))
+    const view = current.rules.pan ? null : codeView(round.view)
+    const seen = view && (entry => inLockedFrame([entry.x - round.x, entry.y - round.y, entry.z - round.z], view.yaw, view.pitch, MOVE_FRAME_SHARE))
+    round.spots = [round.name].concat(pickSpots(round, pool.value.filter(entry => !taken.has(entry.name)), MOVE_CHOICES, seen).map(entry => entry.name))
   }
   return round.spots ?? []
 }
