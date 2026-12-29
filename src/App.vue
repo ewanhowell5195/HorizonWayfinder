@@ -86,6 +86,9 @@ const ATLAS_RADIUS_METRES = 400
 const MOVE_RADIUS_METRES = 200
 const MOVE_MIN_METRES = 15
 const MOVE_CHOICES = 3
+const MOVE_SPREAD = 0.4
+const ATLAS_CHOICES = 5
+const ATLAS_BUBBLES = "atlasBubbles"
 const MAP_READY_TIMEOUT_MS = 10000
 // the .bigmap opacity transition
 const MAP_FADE_MS = 450
@@ -248,7 +251,9 @@ const infoBar = computed(() => {
 const spot = ref(null)
 const spotLoading = ref(null)
 const nearby = ref([])
-const bubbles = computed(() => playing.value && gameRules.value.moving && !partyLocked.value && !watching.value ? nearby.value : [])
+const viewedRound = ref(null)
+const atlasBubbles = ref(readStore(ATLAS_BUBBLES) === "true")
+const bubbles = computed(() => atlas.value ? atlasBubbles.value && viewing.value && !viewing.value.loading ? nearby.value : [] : gameRules.value.moving && (playing.value ? !partyLocked.value && !watching.value : viewedRound.value !== null && viewing.value && !viewing.value.loading) ? nearby.value : [])
 const sphereActive = computed(() => playing.value || Boolean(viewing.value && !viewing.value.loading))
 const choices = computed(() => pool.value.filter(round => rules.value[round.location] && tribeOn(rules.value, round.tribe)))
 const tribeCounts = computed(() => Object.fromEntries(TRIBES.map(tribe => [tribe.id, pool.value.filter(round => rules.value[round.location] && tribeRules(round.tribe).includes(tribe.id)).length])))
@@ -866,12 +871,18 @@ function atlasInfo(round) {
 
 async function viewAtlas(round) {
   const token = ++viewToken
+  viewedRound.value = null
   showStats(round.name)
   sphere.value.setControls({ pan: true, zoom: true })
   sphere.value.setOutline(false)
   const { title, best, unfound } = atlasInfo(round)
+  sphere.value.setSpare(atlasBubbles.value)
+  if (atlasBubbles.value) {
+    showThumbs(round.game)
+  }
   if (presentedAtlas === round.name) {
     viewing.value = { title, best, unfound, loading: false }
+    showNearby()
     return
   }
   viewing.value = { title, best, unfound, loading: true }
@@ -885,6 +896,7 @@ async function viewAtlas(round) {
     presentedRound = -1
     presentedAtlas = round.name
     viewing.value = { title, best, unfound, loading: false }
+    showNearby()
   } catch (error) {
     console.warn(error)
     if (token === viewToken) {
@@ -1500,28 +1512,51 @@ function showWatched(view) {
   }
 }
 
+function pickSpots(origin, candidates, count) {
+  const picked = []
+  const bearing = entry => Math.atan2(entry.y - origin.y, entry.x - origin.x)
+  function cost(entry) {
+    const gaps = picked.map(member => Math.abs(Math.atan2(Math.sin(bearing(entry) - bearing(member)), Math.cos(bearing(entry) - bearing(member)))))
+    const spread = gaps.length ? Math.min(Math.min(...gaps) / (Math.PI / 2), 1) : 1
+    return Math.hypot(entry.x - origin.x, entry.y - origin.y) / MOVE_RADIUS_METRES - MOVE_SPREAD * spread
+  }
+  let left = candidates.filter(entry => entry.game === origin.game && entry.name !== origin.name && Math.hypot(entry.x - origin.x, entry.y - origin.y) <= MOVE_RADIUS_METRES)
+  while (picked.length < count) {
+    left = left.filter(entry => [origin].concat(picked).every(member => Math.hypot(entry.x - member.x, entry.y - member.y) >= MOVE_MIN_METRES))
+    if (!left.length) {
+      break
+    }
+    picked.push(left.reduce((a, b) => cost(b) < cost(a) ? b : a))
+  }
+  return picked
+}
+
 function spotGroup(current, round) {
   if (!round.spots && pool.value.length) {
     const taken = new Set(current.rounds.map(entry => entry.name))
-    const group = [round]
-    pool.value.filter(entry => entry.game === round.game && !taken.has(entry.name) && Math.hypot(entry.x - round.x, entry.y - round.y) <= MOVE_RADIUS_METRES).sort((a, b) => Math.hypot(a.x - round.x, a.y - round.y) - Math.hypot(b.x - round.x, b.y - round.y)).forEach(entry => {
-      if (group.length <= MOVE_CHOICES && group.every(member => Math.hypot(entry.x - member.x, entry.y - member.y) >= MOVE_MIN_METRES)) {
-        group.push(entry)
-      }
-    })
-    round.spots = group.map(entry => entry.name)
+    round.spots = [round.name].concat(pickSpots(round, pool.value.filter(entry => !taken.has(entry.name)), MOVE_CHOICES).map(entry => entry.name))
   }
   return round.spots ?? []
 }
 
-function nearbySpots(current, at) {
-  const round = current.rounds[current.index]
+function spotRound() {
+  if (!game?.rules.moving || atlas.value) {
+    return null
+  }
+  return game.state === "round" ? game.index : viewedRound.value
+}
+
+function atlasSpot() {
+  return atlas.value && atlasBubbles.value && viewing.value && viewedRound.value === null ? pool.value.find(entry => entry.name === presentedAtlas) ?? null : null
+}
+
+function nearbySpots(at, group) {
   const here = pool.value.find(entry => entry.name === at)
   if (!here) {
     return []
   }
-  const names = thumbsReady === round.game ? thumbList.games[round.game] : []
-  return spotGroup(current, round).filter(name => name !== at).map(name => {
+  const names = thumbsReady === here.game ? thumbList.games[here.game] : []
+  return group.filter(name => name !== at).map(name => {
     const entry = pool.value.find(candidate => candidate.name === name)
     const offset = [entry.x - here.x, entry.y - here.y, entry.z - here.z]
     const length = Math.hypot(...offset)
@@ -1551,11 +1586,15 @@ async function showThumbs(which) {
 }
 
 function showNearby() {
-  nearby.value = game?.rules.moving && game.state === "round" ? nearbySpots(game, spot.value || game.rounds[game.index].name) : []
+  const index = spotRound()
+  const round = index === null ? null : game.rounds[index]
+  const here = round ? null : atlasSpot()
+  const group = round ? spotGroup(game, round) : here ? [here.name].concat(pickSpots(here, atlasRounds.value, ATLAS_CHOICES).map(entry => entry.name)) : []
+  nearby.value = round ? nearbySpots(spot.value || round.name, group) : here ? nearbySpots(here.name, group) : []
   const wanted = new Set(nearby.value.map(entry => entry.name))
   Array.from(spotFiles.keys()).filter(name => !wanted.has(name)).forEach(name => spotFiles.delete(name))
   nearby.value.forEach(entry => spotFile(entry.name))
-  showDetails(game?.rules.moving && game.state === "round" ? spotGroup(game, game.rounds[game.index]) : [])
+  showDetails(group)
 }
 
 function showDetails(names) {
@@ -1583,9 +1622,9 @@ function spotFile(name) {
   return spotFiles.get(name)
 }
 
-async function showSpot(name, valid, warped = false) {
+async function showSpot(name, valid, warped = false, index = game?.index) {
   const current = game
-  const index = current?.index
+  const step = current?.index
   const file = name || current?.rounds[index].name
   if (!current || file === spotLoading.value || !spotLoading.value && name === shownSpot) {
     if (warped) {
@@ -1597,7 +1636,7 @@ async function showSpot(name, valid, warped = false) {
   spotLoading.value = file
   try {
     const texture = await sphere.value.load(`/photospheres/${file}.avif`, warped ? await spotFile(file) : null)
-    if (token !== spotToken || game !== current || current.index !== index || !valid()) {
+    if (token !== spotToken || game !== current || current.index !== step || !valid()) {
       sphere.value.discard(texture)
       if (warped && token === spotToken) {
         sphere.value.cancelWarp()
@@ -1628,15 +1667,75 @@ async function showSpot(name, valid, warped = false) {
   }
 }
 
-async function moveTo(name) {
-  const current = game
-  if (!current || current.state !== "round" || !current.rules.moving || spotLoading.value) {
+async function moveAtlas(name) {
+  const round = pool.value.find(entry => entry.name === name)
+  if (!round || spotLoading.value) {
     return false
   }
-  const index = current.index
+  const token = viewToken
+  const warped = sphere.value.beginWarp(name)
+  spotLoading.value = name
+  try {
+    const texture = await sphere.value.load(`/photospheres/${name}.avif`, warped ? await spotFile(name) : null)
+    if (token !== viewToken || !atlasSpot()) {
+      sphere.value.discard(texture)
+      if (warped) {
+        sphere.value.cancelWarp()
+      }
+      return false
+    }
+    if (warped) {
+      if (!await sphere.value.finishWarp(texture)) {
+        return false
+      }
+    } else {
+      sphere.value.swap(texture)
+    }
+    presentedAtlas = name
+    pickAtlas(round, true)
+    viewing.value = Object.assign(atlasInfo(round), { loading: false })
+    const url = new URL(location.href)
+    url.searchParams.set("view", name)
+    history.replaceState(Object.assign({}, history.state, { view: { atlas: name } }), "", url)
+    showThumbs(round.game)
+    showNearby()
+    return true
+  } catch (error) {
+    console.warn(error)
+    if (warped) {
+      sphere.value.cancelWarp()
+    }
+    return false
+  } finally {
+    spotLoading.value = null
+  }
+}
+
+function toggleAtlasBubbles() {
+  atlasBubbles.value = !atlasBubbles.value
+  writeStore(ATLAS_BUBBLES, String(atlasBubbles.value))
+  sphere.value.setSpare(atlasBubbles.value)
+  const here = pool.value.find(entry => entry.name === presentedAtlas)
+  if (atlasBubbles.value && here) {
+    showThumbs(here.game)
+  }
+  showNearby()
+}
+
+async function moveTo(name) {
+  if (atlasSpot()) {
+    return moveAtlas(name)
+  }
+  const current = game
+  const index = spotRound()
+  if (index === null || spotLoading.value) {
+    return false
+  }
   const target = name === current.rounds[index].name ? null : name
-  const moved = await showSpot(target, () => current.state === "round" && !partyLocked.value && !watching.value, sphere.value.beginWarp(name))
-  if (moved && game === current && current.index === index) {
+  const token = viewToken
+  const valid = current.state === "round" ? () => current.state === "round" && !partyLocked.value && !watching.value : () => viewToken === token && viewedRound.value === index
+  const moved = await showSpot(target, valid, sphere.value.beginWarp(name), index)
+  if (moved && game === current && spotRound() === index) {
     spot.value = target
     showNearby()
   }
@@ -1644,7 +1743,7 @@ async function moveTo(name) {
 }
 
 async function backToStart() {
-  if (await moveTo(game.rounds[game.index].name)) {
+  if (await moveTo(game.rounds[spotRound()].name)) {
     sphere.value.refocus()
   }
 }
@@ -2767,11 +2866,17 @@ async function viewRound(index) {
   const title = `Round ${index + 1}`
   const outline = !game.rules.pan
   const seconds = game.results[index]?.seconds
+  viewedRound.value = index
   showStats(round.name)
   sphere.value.setControls({ pan: true, zoom: true })
   sphere.value.setOutline(outline)
+  sphere.value.setSpare(game.rules.moving)
+  if (game.rules.moving) {
+    showThumbs(round.game)
+  }
   if (presentedRound === index) {
     viewing.value = { title, outline, loading: false, seconds }
+    showNearby()
     return
   }
   viewing.value = { title, outline, loading: true, seconds }
@@ -2785,6 +2890,8 @@ async function viewRound(index) {
     sphere.value.present(texture, view.yaw, view.pitch)
     presentedRound = index
     presentedAtlas = null
+    resetSpot()
+    showNearby()
     viewing.value = { title, outline, loading: false, seconds }
   } catch (error) {
     console.warn(error)
@@ -2801,6 +2908,8 @@ function viewResult() {
 function closeView() {
   viewToken++
   viewing.value = null
+  viewedRound.value = null
+  sphere.value?.setSpare(false)
 }
 
 function pauseGame() {
@@ -3288,6 +3397,7 @@ onBeforeUnmount(() => {
       <span v-if="typeof infoBar.seconds === `number`" class="viewing-best">Your time <strong>{{ clockLabel(infoBar.seconds) }}</strong><template v-if="viewStats?.seconds">, average <strong>{{ clockLabel(viewStats.seconds) }}</strong></template></span>
       <span v-else-if="viewStats?.seconds" class="viewing-best">Average time <strong>{{ clockLabel(viewStats.seconds) }}</strong></span>
       <button v-if="viewing?.outline && !viewing.loading" class="secondary" type="button" @click="sphere.refocus()">Refocus view</button>
+      <button v-if="atlas && viewing && !viewing.loading" class="secondary" type="button" @click="toggleAtlasBubbles"><SwapText :text="atlasBubbles ? 'Hide bubbles' : 'Show bubbles'" /></button>
       <button v-if="infoBar.focus" class="secondary" type="button" @click="toggleFocusView"><SwapText :text="viewing ? 'View map' : 'View photosphere'" /></button>
       <button v-else class="secondary" type="button" @click="leaveView">{{ atlas ? "Back to the map" : "Back to results" }}</button>
     </div>

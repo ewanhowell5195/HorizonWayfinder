@@ -39,7 +39,7 @@ const WARP_SECONDS = 0.9
 const WARP_FADE_SECONDS = 0.3
 const UPLOAD_PIXELS = 2 ** 19
 const UPLOAD_MS = 3
-const DETAIL_SLOTS = 4
+const DETAIL_SLOTS = 6
 const WARP_RADIUS = 85 * Math.PI / 180
 
 const vertexSource = `#version 300 es
@@ -85,6 +85,8 @@ const fragmentSource = `#version 300 es
   uniform sampler2D detail1;
   uniform sampler2D detail2;
   uniform sampler2D detail3;
+  uniform sampler2D detail4;
+  uniform sampler2D detail5;
   uniform float detailWidth;
   out vec4 color;
   const float PI = 3.14159265358979;
@@ -110,8 +112,12 @@ const fragmentSource = `#version 300 es
       return textureLod(detail1, uv, lod).rgb;
     } else if (slot < 2.5) {
       return textureLod(detail2, uv, lod).rgb;
+    } else if (slot < 3.5) {
+      return textureLod(detail3, uv, lod).rgb;
+    } else if (slot < 4.5) {
+      return textureLod(detail4, uv, lod).rgb;
     }
-    return textureLod(detail3, uv, lod).rgb;
+    return textureLod(detail5, uv, lod).rgb;
   }
 
   vec3 detailGrad(float slot, vec2 uv, vec2 dx, vec2 dy) {
@@ -121,8 +127,12 @@ const fragmentSource = `#version 300 es
       return textureGrad(detail1, uv, dx, dy).rgb;
     } else if (slot < 2.5) {
       return textureGrad(detail2, uv, dx, dy).rgb;
+    } else if (slot < 3.5) {
+      return textureGrad(detail3, uv, dx, dy).rgb;
+    } else if (slot < 4.5) {
+      return textureGrad(detail4, uv, dx, dy).rgb;
     }
-    return textureGrad(detail3, uv, dx, dy).rgb;
+    return textureGrad(detail5, uv, dx, dy).rgb;
   }
 
   vec3 bubbleScene(vec4 look, vec3 d, float lod) {
@@ -433,7 +443,7 @@ export function createSphere(canvas, { onHeading, onFrame, onBubble, maxPitch = 
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
       throw new Error(gl.getProgramInfoLog(program))
     }
-    uniforms = Object.fromEntries(["panorama", "resolution", "origin", "yaw", "pitch", "extent", "reveal", "hatch", "hatchSize", "hasHatch", "hasOutline", "outlineYaw", "outlinePitch", "outlineExtent", "outlineWidth", "thumbs", "hasThumbs", "thumbCell", "thumbPixels", "thumbColumns", "bubbleShape", "bubbleLook", "bubbleFade", "bubbleCount", "time", "warping", "warpShape", "warpLook", "warpGrow", "warpNext", "next", "detail0", "detail1", "detail2", "detail3", "detailWidth"].map(name => [name, gl.getUniformLocation(program, name)]))
+    uniforms = Object.fromEntries(["panorama", "resolution", "origin", "yaw", "pitch", "extent", "reveal", "hatch", "hatchSize", "hasHatch", "hasOutline", "outlineYaw", "outlinePitch", "outlineExtent", "outlineWidth", "thumbs", "hasThumbs", "thumbCell", "thumbPixels", "thumbColumns", "bubbleShape", "bubbleLook", "bubbleFade", "bubbleCount", "time", "warping", "warpShape", "warpLook", "warpGrow", "warpNext", "next", "detail0", "detail1", "detail2", "detail3", "detail4", "detail5", "detailWidth"].map(name => [name, gl.getUniformLocation(program, name)]))
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     const positionLocation = gl.getAttribLocation(program, "position")
