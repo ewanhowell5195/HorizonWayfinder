@@ -515,9 +515,13 @@ function savedDailyMode() {
   return readStore(DAILY_MODE) === `hard ${todayUtc()}` ? "hard" : "normal"
 }
 
-function setDailyMode(mode) {
+function rememberDailyMode(mode) {
   dailyMode.value = mode
   writeStore(DAILY_MODE, `${mode} ${todayUtc()}`)
+}
+
+function setDailyMode(mode) {
+  rememberDailyMode(mode)
   if (dailyFocus.value && isHard(dailyFocus.value.day) !== (mode === "hard")) {
     replaceScreen("daily")
     dailyFocus.value = null
@@ -566,6 +570,7 @@ async function playNextDaily(key) {
 }
 
 function startDaily(day, seed, scored = false) {
+  rememberDailyMode(isHard(day) ? "hard" : "normal")
   const saved = savedGame({ daily: day })
   if (saved && saved.state !== "summary") {
     enter("game", gameUrl(saved))
@@ -3386,7 +3391,7 @@ onBeforeUnmount(() => {
         <button type="button" @click="newGame">New game</button>
       </template>
     </DuelResults>
-    <FinalResults v-else-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summaryShown.results" :total="summaryShown.total" :time="summaryShown.time" :max="summary.max" :mode="gameMode" :share="summaryShown.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summaryShown.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="goTo(summary.daily ? 'daily' : 'home')" :next="nextDaily && `Play ${isHard(nextDaily) ? 'hard' : 'normal'} mode`" @again="nextDaily ? playNextDaily(nextDaily) : newGame()" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults">
+    <FinalResults v-else-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summaryShown.results" :total="summaryShown.total" :time="summaryShown.time" :max="summary.max" :mode="gameMode" :share="summaryShown.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summaryShown.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="summary.daily ? goDaily(isHard(summary.daily.day) ? 'hard' : 'normal') : goTo('home')" :next="nextDaily && `Play ${isHard(nextDaily) ? 'hard' : 'normal'} mode`" @again="nextDaily ? playNextDaily(nextDaily) : newGame()" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults">
       <button type="button" :disabled="Boolean(party.state) && !isPartyHost && party.state.phase !== 'lobby'" @click="backToParty">{{ party.state && !isPartyHost && party.state.phase !== "lobby" ? "Waiting for the host" : "Back to party" }}</button>
     </FinalResults>
   </Transition>
