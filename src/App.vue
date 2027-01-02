@@ -3083,6 +3083,9 @@ onMounted(async () => {
     clockNow.value = Date.now()
     if (daily.value && clockNow.value >= daily.value.next) {
       loadDaily()
+      if (!dailyFocus.value) {
+        dailyMode.value = savedDailyMode()
+      }
     }
     if (hardDaily.value && clockNow.value >= hardDaily.value.next) {
       loadDaily(true)
