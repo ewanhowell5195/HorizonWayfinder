@@ -1,8 +1,8 @@
 <script setup>
   import { vTooltip } from "easy-tooltips-vue"
   import { computed, ref, watch } from "vue"
-  import { ROUNDS } from "../lib/game.js"
   import { DAILY_TIME, dailyKey, dailyPath, dayLabel, firstDay, keyDay, todayUtc, untilLabel } from "../lib/daily.js"
+  import { ROUNDS, formatDistance } from "../lib/game.js"
   import { timeLabel } from "../lib/rules.js"
   import ArrowIcon from "./ArrowIcon.vue"
   import DailyGraph from "./DailyGraph.vue"
@@ -23,6 +23,7 @@
   const day = computed(() => shown.value?.day ?? props.today?.day ?? null)
   const result = computed(() => day.value ? props.results[day.value] : null)
   const target = computed(() => props.focus?.day === day.value ? props.focus.score : null)
+  const targetMetres = computed(() => props.focus?.day === day.value ? props.focus.metres ?? null : null)
   const until = computed(() => props.today ? untilLabel(props.today.next - props.now) : "")
   const progressShown = ref(props.progress)
   const hard = computed(() => props.mode === "hard")
@@ -125,7 +126,7 @@
         <div v-if="Number.isInteger(target)" class="item target">
           <small class="label">Score to beat</small>
           <strong class="caps">{{ score(target) }}</strong>
-          <span>Out of {{ max.toLocaleString() }}</span>
+          <span>Out of {{ max.toLocaleString() }}<template v-if="targetMetres !== null"> &middot; {{ formatDistance(targetMetres) }} off</template></span>
         </div>
         <div v-if="Number.isFinite(average)" class="item">
           <small class="label">Average</small>

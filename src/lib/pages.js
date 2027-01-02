@@ -1,6 +1,6 @@
 import { dailyDay, dailyKey, dailyName, dailyOfParams, dailyPath, dayLabel, todayUtc } from "./daily.js"
-import { MAX_POINTS, ROUNDS } from "./game.js"
-import { decodeScore, decodeSeed } from "./seed.js"
+import { MAX_POINTS, ROUNDS, formatDistance } from "./game.js"
+import { decodeMetres, decodeScore, decodeSeed, scoreQuery } from "./seed.js"
 
 export const PAGES = {
   play: {
@@ -49,6 +49,10 @@ export function pageFor(route) {
   return Object.hasOwn(PAGES, route) ? route : PAGE_ALIASES[route] ?? null
 }
 
+function scoreToBeat(score, max, metres) {
+  return `Score to beat: ${score.toLocaleString("en")} out of ${max.toLocaleString("en")}${metres === null ? "" : ` (${formatDistance(metres)} off)`}.`
+}
+
 export function challengeDetail(search, origin) {
   const seed = decodeSeed(search)
   if (!seed) {
@@ -56,9 +60,10 @@ export function challengeDetail(search, origin) {
   }
   const max = seed.rounds.length * MAX_POINTS
   const score = decodeScore(search, max)
-  const url = `${origin}/challenge?seed=${seed.code}${score === null ? "" : `&score=${score}`}`
+  const metres = decodeMetres(search, max)
+  const url = `${origin}/challenge?seed=${seed.code}${score === null ? "" : `&${scoreQuery(score, metres)}`}`
   return {
-    description: score === null ? PAGES.challenge.description : `Score to beat: ${score.toLocaleString("en")} out of ${max.toLocaleString("en")}. Play the same ${seed.rounds.length} photospheres and see if you can do better.`,
+    description: score === null ? PAGES.challenge.description : `${scoreToBeat(score, max, metres)} Play the same ${seed.rounds.length} photospheres and see if you can do better.`,
     url,
     buttons: [["Accept the Challenge", url]]
   }
@@ -68,10 +73,11 @@ export function dailyDetail(number, search, origin, hard = false) {
   const day = dailyDay(number, hard) ?? dailyKey(todayUtc(), hard)
   const max = ROUNDS * MAX_POINTS
   const score = dailyDay(number, hard) ? decodeScore(search, max) : null
-  const url = `${origin}/${dailyPath(day, score)}`
+  const metres = score === null ? null : decodeMetres(search, max)
+  const url = `${origin}/${dailyPath(day, score, metres)}`
   return {
     name: `${dailyName(day)} · ${dayLabel(day)}`,
-    description: score === null ? `The ${hard ? "hard daily" : "daily"} from ${dayLabel(day)}. The same five photospheres for everyone.` : `Score to beat: ${score.toLocaleString("en")} out of ${max.toLocaleString("en")}. Play the same five photospheres and see if you can do better.`,
+    description: score === null ? `The ${hard ? "hard daily" : "daily"} from ${dayLabel(day)}. The same five photospheres for everyone.` : `${scoreToBeat(score, max, metres)} Play the same five photospheres and see if you can do better.`,
     url,
     buttons: [[`Play the ${dailyName(day)}`, url]]
   }

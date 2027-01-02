@@ -32,7 +32,7 @@ import PartyGuessed from "./components/PartyGuessed.vue"
 import NavLink from "./components/NavLink.vue"
 import { PARTY_COLOURS, createParty, joinParty, leaveParty, localTime, onParty, onPartyView, party, partyName, partyView, savedSeat, sendParty, setPartyAway, setPartyName } from "./lib/party.js"
 import { DUEL_HEALTH, DUEL_HEAL_ROUND, DUEL_PERFECT_HEAL, DUEL_ROUNDS, cleanCode, duelRound, duelStep, duelWinner } from "./lib/partyRules.js"
-import { MAX_POINTS, ROUNDS, distanceLabel, formatDistance, points, readStore, shuffle, wait, writeStore } from "./lib/game.js"
+import { MAX_POINTS, ROUNDS, distanceLabel, formatDistance, perfectMetres, points, readStore, shuffle, wait, writeStore } from "./lib/game.js"
 import { cauldronFor, loadCard } from "./lib/cauldrons.js"
 import { answerMarker, devMarker, partyPin, pin } from "./lib/markers.js"
 import { pointLocation } from "./lib/locations.js"
@@ -40,7 +40,7 @@ import { decodePosition } from "./lib/position.js"
 import { DEFAULT_MODE, DEFAULT_PARTY_TIME, DEFAULT_TIME, GAME_NAMES, LOCATIONS, MODE_NAMES, MODE_RULES, PARTY_LIMITS, RULES, TIME_LIMITS, TRIBES, timeLabel, fullRules, gamesOf, modeOf, offTribes, SHARED_TRIBES, tribeOn, tribeOrder, tribeRules, tribesOf, wholeGames, withGames } from "./lib/rules.js"
 import { loadGuesses, loadScores, recordGuess, scoreColour } from "./lib/stats.js"
 import { landBoxes, loadTribes, tribeAt } from "./lib/tribes.js"
-import { decodeScore, decodeSeed, encodeSeed, seededRandom, seedLink } from "./lib/seed.js"
+import { decodeMetres, decodeScore, decodeSeed, encodeSeed, seededRandom, seedLink } from "./lib/seed.js"
 import { useMedia } from "./lib/media.js"
 import { codeView, pickView, viewCode } from "./lib/view.js"
 import { fetchImage, inLockedFrame, lockedSpan } from "./lib/sphere.js"
@@ -375,7 +375,7 @@ function readJson(key) {
 
 function readChallenge(input) {
   const seed = decodeSeed(input)
-  return seed ? { seed, score: decodeScore(input, seed.rounds.length * MAX_POINTS) } : null
+  return seed ? { seed, score: decodeScore(input, seed.rounds.length * MAX_POINTS), metres: decodeMetres(input, seed.rounds.length * MAX_POINTS) } : null
 }
 
 function openChallenge(input) {
@@ -385,7 +385,7 @@ function openChallenge(input) {
     return
   }
   seedError.value = ""
-  enter("challenge", seedLink(found.seed.code, found.score))
+  enter("challenge", seedLink(found.seed.code, found.score, found.metres))
   show("challenge")
 }
 
@@ -461,7 +461,7 @@ function dailyFromPath() {
     replaceScreen("daily")
     return null
   }
-  return { day, score: decodeScore(location.search, ROUNDS * MAX_POINTS), seed: null }
+  return { day, score: decodeScore(location.search, ROUNDS * MAX_POINTS), metres: decodeMetres(location.search, ROUNDS * MAX_POINTS), seed: null }
 }
 
 function dailyUrl(day) {
@@ -1130,7 +1130,7 @@ const summaryShown = computed(() => {
   const total = entries.reduce((sum, entry) => sum + (entry?.score || 0), 0)
   const player = game.partyPlayers.find(entry => entry.id === id)
   const seconds = player ? partySeconds(game, player) : null
-  return Object.assign({}, summary.value, { total, results: entries.map(entry => entry ? { distance: distanceLabel(entry), score: entry.score } : { distance: "No guess", score: 0 }), time: seconds === null ? null : clockLabel(seconds), share: null, daily: null })
+  return Object.assign({}, summary.value, { total, results: entries.map(entry => entry ? { distance: distanceLabel(entry), metres: entry.metres, score: entry.score } : { distance: "No guess", score: 0 }), time: seconds === null ? null : clockLabel(seconds), share: null, daily: null })
 })
 
 function focusPlayer(id) {
@@ -2820,11 +2820,12 @@ async function showSummary(record = true, animate = true) {
     writeStore(key("scoreSum"), (storedScore(key("scoreSum")) || 0) + game.total)
     refreshScores()
   }
-  summary.value = { seed: game.seed, total: game.total, max: game.rounds.length * MAX_POINTS, results: game.results.map(entry => ({ distance: distanceLabel(entry), score: entry.score })), time: Number.isFinite(totalSeconds(game)) ? clockLabel(totalSeconds(game)) : null, animate, settled: false, daily: null, share: null, shared: Boolean(game.shared), board: game.partyYou && game.partyPlayers.length > 1 ? { you: game.shared ? null : game.partyYou, lead: game.partyYou, host: null, players: game.partyPlayers, game: { results: game.partyRounds } } : null }
+  summary.value = { seed: game.seed, total: game.total, max: game.rounds.length * MAX_POINTS, results: game.results.map(entry => ({ distance: distanceLabel(entry), metres: entry.metres, score: entry.score })), time: Number.isFinite(totalSeconds(game)) ? clockLabel(totalSeconds(game)) : null, animate, settled: false, daily: null, share: null, shared: Boolean(game.shared), board: game.partyYou && game.partyPlayers.length > 1 ? { you: game.shared ? null : game.partyYou, lead: game.partyYou, host: null, players: game.partyPlayers, game: { results: game.partyRounds } } : null }
   if (!game.duel) {
     replaceScreen("results", resultsUrl(game))
   }
-  summary.value.share = game.duel ? { results: location.origin + resultsUrl(game) } : { results: location.origin + resultsUrl(game), challenge: game.daily ? `${location.origin}${import.meta.env.BASE_URL}${dailyPath(game.daily, game.total)}` : seedLink(game.seed, game.total) }
+  const perfect = perfectMetres(game.results, game.total, game.rounds.length * MAX_POINTS)
+  summary.value.share = game.duel ? { results: location.origin + resultsUrl(game) } : { results: location.origin + resultsUrl(game), challenge: game.daily ? `${location.origin}${import.meta.env.BASE_URL}${dailyPath(game.daily, game.total, perfect)}` : seedLink(game.seed, game.total, perfect) }
   if (game.daily) {
     const result = dailyResults.value[game.daily]
     const state = game.shared ? "shared" : game.dailyScored ? "working" : result?.score === game.total ? "scored" : "replay"
@@ -3425,7 +3426,7 @@ onBeforeUnmount(() => {
   <MenuMark ref="menuMark" :home="homeShown" :class="{ shown: markShown, instant: firstLoad, stacked: isRound && phone, over: !isMenu || Boolean(viewing), bare: (phase === `result` || phase === `summary`) && !viewing, 'out-of-view': clearView }" :style="{ translate: homeShown && markPush ? `0 ${markPush}px` : null }" @mark="markClick" />
   <SlideBackdrop ref="backdrop" :active="((isMenu && !atlas && !resultsGate) || intro) && !restoring && !booting" :timer="isMenu && !atlas && !resultsGate && !restoring && !booting" :caption="!choosing" :dock="homeShown" />
   <AtlasScreen :visible="isMenu && atlas && !viewing" :ready="atlasReady" :found="foundRounds.length" :total="pool.length" :dev="devMode" :tab="mapTab" :list-tab="listTab" :rows="atlasRows" :picked="atlasPicked" :hovered="atlasHovered" :sort="atlasSort" @tab="setMapTab" @sort="setAtlasSort" @pick="pickAtlasRow" @hover="name => atlasHovered = name" />
-  <ChallengeScreen :visible="isMenu && Boolean(challenge) && !booting && !restoring" :ready="canPlay" :rules="challenge?.seed.rules" :games="challenge?.seed.games" :rounds="challenge?.seed.rounds.length || 0" :time="challenge?.seed.time || 0" :score="challenge?.score" :error="seedError" @play="playChallenge" />
+  <ChallengeScreen :visible="isMenu && Boolean(challenge) && !booting && !restoring" :ready="canPlay" :rules="challenge?.seed.rules" :games="challenge?.seed.games" :rounds="challenge?.seed.rounds.length || 0" :time="challenge?.seed.time || 0" :score="challenge?.score" :metres="challenge?.metres" :error="seedError" @play="playChallenge" />
   <HomeScreen :visible="homeShown" :count="counts.both" :found="found.size" :ready="canPlay" :best="overall.best" :last="overall.last" :average="overall.average" :daily="dailyCard" :hard-daily="hardDailyCard" :daily-mode="dailyMode" :daily-unplayed="dailyUnplayed" :now="clockNow" @play="goTo('modes')" @daily="goDaily(dailyMode)" @daily-mode="setDailyMode" @play-daily="playDaily(dailyMode === 'hard')" @daily-results="day => openDailyResults(day)" @scores="goTo('scores')" @privacy="goTo('privacy')" @atlas="goAtlas" @fold="bottom => homeFold = bottom" />
   <GamesScreen :visible="isMenu && !challenge && choosing && !(pickingAreas && phone)" back @back="goBack" :phone="phone" @customise="goTo('areas')" :ready="canPlay" :counts="counts" :location-counts="locationCounts" :available="choices.length" :games="games" :preview="previewGame" :lit="litAreas" :lit-tribes="litTribes" :tribe-areas="tribeAreas" :frames="tribeFrames" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" :seed="seedInput" :seed-error="seedError" :party="partySetup" @games="setGames" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" @seed="openChallenge" />
   <AreasScreen :visible="isMenu && !challenge && choosing && pickingAreas && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :location-counts="locationCounts" :tribes="availableTribes" :tribe-filter="tribeFilter" :tribe-counts="tribeCounts" :matched="chosenGames !== 'custom'" :custom-rules="customRules" @rule="setRule" @tribe-filter="setTribeFilter" @next="goTo('setup')" />

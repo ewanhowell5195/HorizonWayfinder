@@ -16,6 +16,10 @@ export function plural(count, word) {
   return `${count} ${pluralWord(count, word)}`
 }
 
+export function perfectMetres(results, total, max) {
+  return total === max && results.every(result => Number.isFinite(result.metres)) ? results.reduce((sum, result) => sum + result.metres, 0) : null
+}
+
 export function distanceLabel(entry) {
   return entry.miss || formatDistance(entry.metres)
 }

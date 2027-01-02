@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import { formatDistance, perfectMetres } from "../lib/game.js"
 import { MODE_NAMES } from "../lib/rules.js"
 import DailyGraph from "./DailyGraph.vue"
 import NavLink from "./NavLink.vue"
@@ -57,6 +58,8 @@ const root = ref(null)
 const rounds = ref(null)
 const shift = ref(0)
 const modeName = computed(() => props.mode !== "normal" ? MODE_NAMES[props.mode] : "")
+const metresOff = computed(() => perfectMetres(props.results, props.total, props.max))
+const subtitle = computed(() => [`out of ${props.max.toLocaleString()}`, modeName.value, props.time, metresOff.value === null ? null : `${formatDistance(metresOff.value)} off`].filter(Boolean))
 let frame = 0
 const timers = []
 
@@ -201,7 +204,7 @@ defineExpose({ room, skip })
         <div class="score">
           <strong :key="pulse" :class="pulse ? bump : null">{{ shown.toLocaleString() }}</strong>
         </div>
-        <span class="out-of">out of {{ max.toLocaleString() }}<template v-if="modeName"> &middot; {{ modeName }}</template><template v-if="time"> &middot; {{ time }}</template></span>
+        <span class="out-of"><template v-for="(part, n) in subtitle" :key="n"><span class="part">{{ part }}<template v-if="n < subtitle.length - 1"> &middot;</template></span><template v-if="n < subtitle.length - 1">{{ " " }}</template></template></span>
       </div>
       <ol ref="rounds" class="rounds">
         <li v-for="(result, n) in results" :key="n" :class="{ shown: n < visible, active: n === focused }">
@@ -336,6 +339,10 @@ defineExpose({ room, skip })
 .score {
   translate: 0 calc((var(--w) * 0.034 * 1.3 + 4px) / 2);
   transition: translate 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.out-of .part {
+  white-space: nowrap;
 }
 
 .total.subtitled .out-of {

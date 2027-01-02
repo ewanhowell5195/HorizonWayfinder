@@ -46,14 +46,23 @@ export function encodeSeed({ rules, rounds, time }) {
   return body + checksum(body)
 }
 
-export function seedLink(code, score) {
-  return `${location.origin}${import.meta.env.BASE_URL}challenge?seed=${code}${Number.isInteger(score) ? `&score=${score}` : ""}`
+export function seedLink(code, score, metres = null) {
+  return `${location.origin}${import.meta.env.BASE_URL}challenge?seed=${code}${Number.isInteger(score) ? `&${scoreQuery(score, metres)}` : ""}`
+}
+
+export function scoreQuery(score, metres = null) {
+  return `score=${score}${Number.isFinite(metres) ? `&m=${Math.round(metres * 100) / 100}` : ""}`
 }
 
 export function decodeScore(input, max) {
   const match = /[?&]score=(\d+)/.exec(String(input || ""))
   const score = match ? Number(match[1]) : null
   return score !== null && score <= max ? score : null
+}
+
+export function decodeMetres(input, max) {
+  const match = /[?&]m=(\d+(?:\.\d+)?)/.exec(String(input || ""))
+  return match && decodeScore(input, max) === max ? Number(match[1]) : null
 }
 
 export function decodeSeed(input) {

@@ -1,3 +1,5 @@
+import { scoreQuery } from "./seed.js"
+
 const HARD = "-hard"
 
 export const DAILY_TIME = 180
@@ -87,8 +89,8 @@ export function dailyQuery(key) {
   return `daily=${dailyNumber(key)}${isHard(key) ? "&hard" : ""}`
 }
 
-export function dailyPath(key, score = null) {
-  return `daily/${isHard(key) ? "hard/" : ""}${dailyNumber(key)}${Number.isInteger(score) ? `?score=${score}` : ""}`
+export function dailyPath(key, score = null, metres = null) {
+  return `daily/${isHard(key) ? "hard/" : ""}${dailyNumber(key)}${Number.isInteger(score) ? `?${scoreQuery(score, metres)}` : ""}`
 }
 
 export function dayLabel(key) {
