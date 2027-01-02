@@ -2,6 +2,7 @@
   import { MAX_PLAYERS } from "../lib/partyRules.js"
   import ArrowIcon from "./ArrowIcon.vue"
   import MenuScreen from "./MenuScreen.vue"
+  import NavLink from "./NavLink.vue"
 
   defineProps({ visible: Boolean, ready: Boolean })
   const emit = defineEmits(["normal", "party"])
@@ -17,11 +18,11 @@
         <span>Play on your own, with any areas, rules and time limit</span>
         <small>Solo</small>
       </button>
-      <button class="choice pick" type="button" :disabled="!ready" @click="emit('party')">
+      <NavLink class="choice pick" href="/party" :disabled="!ready" @go="emit('party')">
         <strong class="caps">Party<ArrowIcon /></strong>
         <span>Play the same rounds at the same time as your friends</span>
         <small>Up to {{ MAX_PLAYERS }} players</small>
-      </button>
+      </NavLink>
     </div>
   </MenuScreen>
 </template>

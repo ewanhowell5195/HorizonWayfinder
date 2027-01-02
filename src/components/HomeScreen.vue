@@ -3,6 +3,7 @@ import { computed } from "vue"
 import ArrowIcon from "./ArrowIcon.vue"
 import HomeAbout from "./HomeAbout.vue"
 import MenuScreen from "./MenuScreen.vue"
+import NavLink from "./NavLink.vue"
 import SlapTitle from "./SlapTitle.vue"
 
 const props = defineProps({ visible: Boolean, prerendered: Boolean, count: Number, found: Number, ready: Boolean, best: Number, last: Number, average: Number, daily: Object, hardDaily: Object, dailyMode: String, dailyUnplayed: Array, now: Number })
@@ -28,9 +29,9 @@ function play() {
     <SlapTitle :visible="visible" text="Wayfinder" />
     <p class="lede rise" style="--i: 3">Each round puts you somewhere in Horizon Zero Dawn or Horizon Forbidden West. Have a look around, then drop a pin on the map where you think you are.</p>
     <div class="button-row stack rise" style="--i: 4">
-      <button class="action above" type="button" :disabled="!ready" @click="play">Play<ArrowIcon /></button>
-      <button class="secondary bright action above captioned" type="button" :disabled="!ready" @click="emit('daily')">Daily<small v-if="daily">{{ daily.played ? "Played" : daily.title }}</small></button>
-      <button class="secondary action atlas captioned below" type="button" :disabled="!ready" @click="emit('atlas')">View Map<small v-if="found">{{ found }} found</small></button>
+      <NavLink class="action above" href="/play" :disabled="!ready" @go="play">Play<ArrowIcon /></NavLink>
+      <NavLink class="secondary bright action above captioned" href="/daily" :disabled="!ready" @go="emit('daily')">Daily<small v-if="daily">{{ daily.played ? "Played" : daily.title }}</small></NavLink>
+      <NavLink class="secondary action atlas captioned below" href="/map" :disabled="!ready" @go="emit('atlas')">View Map<small v-if="found">{{ found }} found</small></NavLink>
     </div>
     <ol class="steps rise" style="--i: 5">
       <li><em>01</em><strong>Look around</strong><span>Drag to turn, scroll to zoom in on the details.</span></li>

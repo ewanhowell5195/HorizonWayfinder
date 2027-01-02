@@ -1,12 +1,13 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from "vue"
-import { untilLabel } from "../lib/daily.js"
+import { dailyPath, untilLabel } from "../lib/daily.js"
 import { MAX_POINTS, ROUNDS } from "../lib/game.js"
 import { TRIBES } from "../lib/rules.js"
 import { loadScores } from "../lib/stats.js"
 import ArrowIcon from "./ArrowIcon.vue"
 import DailyGraph from "./DailyGraph.vue"
 import HomeSphere from "./HomeSphere.vue"
+import NavLink from "./NavLink.vue"
 
 const props = defineProps({ visible: Boolean, count: Number, ready: Boolean, daily: Object, mode: String, unplayed: { type: Array, default: () => [] }, now: Number })
 const emit = defineEmits(["play", "privacy", "mode", "history", "play-daily", "daily-results"])
@@ -94,8 +95,8 @@ const SHOTS = [
         <h2 class="about-title"><span>Daily</span><span class="outline">Challenge</span></h2>
         <p class="lede">Five photospheres, the same for everyone. Your first try is scored and ranked against everyone else who plays that day. The hard daily has five more with a fixed view. New ones start every midnight UTC.</p>
         <div class="button-row">
-          <button class="action" type="button" :disabled="!ready || !daily" @click="playDaily">{{ daily?.finished ? "View results" : daily?.progress ? "Continue" : result ? "Replay" : mode === "hard" ? "Play the Hard Daily" : "Play the Daily" }}<ArrowIcon /></button>
-          <button class="secondary action" type="button" @click="emit('history')">Daily History</button>
+          <NavLink class="action" :href="daily ? `/${dailyPath(daily.day)}` : '/daily'" :disabled="!ready || !daily" @go="playDaily">{{ daily?.finished ? "View results" : daily?.progress ? "Continue" : result ? "Replay" : mode === "hard" ? "Play the Hard Daily" : "Play the Daily" }}<ArrowIcon /></NavLink>
+          <NavLink class="secondary action" href="/daily" @go="emit('history')">Daily History</NavLink>
         </div>
       </div>
       <div class="panel daily-card">
@@ -125,7 +126,7 @@ const SHOTS = [
           <div class="stat-block"><small class="label">Guesses made</small><strong>{{ guesses === null ? "-" : guesses.toLocaleString("en") }}</strong></div>
         </div>
         <div class="button-row">
-          <button class="action" type="button" @click="emit('play')">Play<ArrowIcon /></button>
+          <NavLink class="action" href="/play" @go="emit('play')">Play<ArrowIcon /></NavLink>
         </div>
       </div>
     </section>

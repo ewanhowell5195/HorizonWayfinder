@@ -29,6 +29,7 @@ import DuelBoard from "./components/DuelBoard.vue"
 import DuelResults from "./components/DuelResults.vue"
 import SpectateBar from "./components/SpectateBar.vue"
 import PartyGuessed from "./components/PartyGuessed.vue"
+import NavLink from "./components/NavLink.vue"
 import { PARTY_COLOURS, createParty, joinParty, leaveParty, localTime, onParty, onPartyView, party, partyName, partyView, savedSeat, sendParty, setPartyAway, setPartyName } from "./lib/party.js"
 import { DUEL_HEALTH, DUEL_HEAL_ROUND, DUEL_PERFECT_HEAL, DUEL_ROUNDS, cleanCode, duelRound, duelStep, duelWinner } from "./lib/partyRules.js"
 import { MAX_POINTS, ROUNDS, distanceLabel, formatDistance, points, readStore, shuffle, wait, writeStore } from "./lib/game.js"
@@ -463,8 +464,12 @@ function dailyFromPath() {
   return { day, score: decodeScore(location.search, ROUNDS * MAX_POINTS), seed: null }
 }
 
+function dailyUrl(day) {
+  return import.meta.env.BASE_URL + dailyPath(day)
+}
+
 function openDaily(day) {
-  enter("daily", import.meta.env.BASE_URL + dailyPath(day))
+  enter("daily", dailyUrl(day))
   show("daily")
 }
 
@@ -2566,9 +2571,13 @@ function playSharedFirst() {
   }
 }
 
-function openDailyResults(day) {
+function dailyResultsUrl(day) {
   const result = dailyResults.value[day]
-  enter("results", import.meta.env.BASE_URL + resultsPath({ daily: day, code: result.g, total: result.score, seconds: result.t }))
+  return import.meta.env.BASE_URL + resultsPath({ daily: day, code: result.g, total: result.score, seconds: result.t })
+}
+
+function openDailyResults(day) {
+  enter("results", dailyResultsUrl(day))
   show("results")
 }
 
@@ -3390,11 +3399,11 @@ onBeforeUnmount(() => {
     <DuelResults v-if="phase === `summary` && summary && !viewing && duelGame && duelView && duelPlayers" ref="finalResults" :class="{ held: mapWaiting }" :duel="duelView" :players="duelPlayers" :results="summary.board?.game.results" :share="summary.share?.results" :focused="focusedRound" @settled="summary.settled = true" @view="index => { summary.animate = false; focusRound(index) }">
       <button v-if="partyGame" type="button" :disabled="Boolean(party.state) && !isPartyHost && party.state.phase !== 'lobby'" @click="backToParty">{{ party.state && !isPartyHost && party.state.phase !== "lobby" ? "Waiting for the host" : "Back to party" }}</button>
       <template v-else>
-        <button class="secondary" type="button" @click="goTo('home')">Menu</button>
+        <NavLink class="secondary" :href="screenUrl('home')" @go="goTo('home')">Menu</NavLink>
         <button type="button" @click="newGame">New game</button>
       </template>
     </DuelResults>
-    <FinalResults v-else-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summaryShown.results" :total="summaryShown.total" :time="summaryShown.time" :max="summary.max" :mode="gameMode" :share="summaryShown.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summaryShown.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="summary.daily ? goDaily(isHard(summary.daily.day) ? 'hard' : 'normal') : goTo('home')" :next="nextDaily && `Play ${isHard(nextDaily) ? 'hard' : 'normal'} mode`" @again="nextDaily ? playNextDaily(nextDaily) : newGame()" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults">
+    <FinalResults v-else-if="phase === `summary` && summary && !viewing" ref="finalResults" :class="{ held: mapWaiting }" :results="summaryShown.results" :total="summaryShown.total" :time="summaryShown.time" :max="summary.max" :mode="gameMode" :share="summaryShown.share" :shared="summary.shared" :party="Boolean(partyGame)" :daily="summaryShown.daily" :animate="summary.animate" @settled="summary.settled = true" @menu="summary.daily ? goDaily(isHard(summary.daily.day) ? 'hard' : 'normal') : goTo('home')" :next="nextDaily && `Play ${isHard(nextDaily) ? 'hard' : 'normal'} mode`" :menu-href="summary.daily ? screenUrl('daily') : screenUrl('home')" :next-href="nextDaily && dailyUrl(nextDaily)" @again="nextDaily ? playNextDaily(nextDaily) : newGame()" @view="index => { summary.animate = false; focusRound(index) }" :focused="focusedRound" :collapsed="resultsCollapsed" @collapse="toggleResults">
       <button type="button" :disabled="Boolean(party.state) && !isPartyHost && party.state.phase !== 'lobby'" @click="backToParty">{{ party.state && !isPartyHost && party.state.phase !== "lobby" ? "Waiting for the host" : "Back to party" }}</button>
     </FinalResults>
   </Transition>
@@ -3424,7 +3433,7 @@ onBeforeUnmount(() => {
   <PrivacyScreen :visible="isMenu && !challenge && privacyPage" back @back="goBack" />
   <PartyScreen :visible="isMenu && !challenge && partyPage" back @back="goBack" :ready="canPlay" :state="party.state" :code="party.code" :error="party.error" :connecting="party.connecting" :name="playerName" :prefill="partyPrefill" :available="choices.length" :in-game="Boolean(partySeed && partySeed === party.state?.game?.seed)" :duel="partyDuel" @duel="setPartyDuel" @name="namePlayer" @create="startParty" @join="enterParty" @leave="quitParty" @ready="on => sendParty({ type: 'ready', on })" @start="sendParty({ type: 'start' })" @cancel="sendParty({ type: 'cancel' })" @customise="customiseParty" @resume="resumePartyGame" />
   <PlayScreen :visible="isMenu && !challenge && modesPage" back @back="goBack" :ready="canPlay" @normal="goGames" @party="goParty" />
-  <DailyScreen :visible="isMenu && !challenge && dailyPage" back @back="goBack" :ready="canPlay" :mode="dailyMode" :unplayed="dailyUnplayed" :today="dailyMode === 'hard' ? hardDaily : daily" :focus="dailyFocus" :results="dailyResults" :progress="dailyProgress" :finished="dailyFinished" :history="dailyHistory[dailyMode]" :now="clockNow" :max="ROUNDS * MAX_POINTS" @mode="setDailyMode" @play="playDaily(dailyMode === 'hard')" @replay="row => startDaily(row.day, row.seed)" @open="openDaily" @today="goTo('daily')" @results="openDailyResults" />
+  <DailyScreen :visible="isMenu && !challenge && dailyPage" back @back="goBack" :ready="canPlay" :mode="dailyMode" :unplayed="dailyUnplayed" :today="dailyMode === 'hard' ? hardDaily : daily" :focus="dailyFocus" :results="dailyResults" :progress="dailyProgress" :finished="dailyFinished" :history="dailyHistory[dailyMode]" :now="clockNow" :max="ROUNDS * MAX_POINTS" @mode="setDailyMode" @play="playDaily(dailyMode === 'hard')" @replay="row => startDaily(row.day, row.seed)" @open="openDaily" @today="goTo('daily')" :results-url="dailyResultsUrl" @results="openDailyResults" />
   <SetupScreen :visible="isMenu && !challenge && setup && !(customising && phone)" back @back="goBack" :ready="canPlay" :scored="scored" :available="choices.length" :rounds="roundCount" :games="chosenGames" :mode="mode" :custom-rules="customRules" :best="best" :last="last" :average="average" :phone="phone" :time="partySetup ? partyTime : timeLimit" :default-time="partySetup ? DEFAULT_PARTY_TIME : DEFAULT_TIME" :limits="partySetup ? PARTY_LIMITS : TIME_LIMITS" :party="partySetup" @start="finishSetup" @mode="setMode" @rule="setRule" @reset-rules="resetRules" @time="value => partySetup ? setPartyTime(value) : setTimeLimit(value)" @customise="goTo('customise')" />
   <CustomiseScreen :visible="isMenu && !challenge && setup && customising && phone" back @back="goBack" :ready="canPlay" :available="choices.length" :rounds="roundCount" :custom-rules="customRules" :party="partySetup" @start="finishSetup" @rule="setRule" />
   <RoundIntro :visible="intro" :number="status.index" :count="status.count" :progress="status.progress" :label="status.label" :tip="status.tip" :mode="gameMode" :time="gameTime" :countdown="status.countdown" :steps="COUNTDOWN" :waiting="status.waiting" :held="status.held" :tip-label="duelGame ? 'Duel' : 'Tip'" :stake="duelStake" @begin="startHeld" />

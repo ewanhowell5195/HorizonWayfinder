@@ -76,7 +76,7 @@ img {
   -webkit-user-drag: none;
 }
 
-button, a.button {
+button, a.button, a:where(.nav-link) {
   user-select: none;
   font: inherit;
   font-weight: 600;
@@ -90,20 +90,20 @@ button, a.button {
   text-transform: uppercase;
 }
 
-button:hover:not(:disabled), a.button:hover {
+button:hover:not(:disabled), a.button:hover, a:where(.nav-link):hover:not([aria-disabled]) {
   filter: brightness(1.1);
 }
 
-a.button {
+a.button, a:where(.nav-link) {
   text-decoration: none;
 }
 
-button:disabled {
+button:disabled, a:where(.nav-link)[aria-disabled] {
   cursor: not-allowed;
   opacity: 0.5;
 }
 
-button.secondary, .button.secondary {
+button.secondary, .button.secondary, a.secondary:where(.nav-link) {
   color: var(--text);
   background: var(--panel);
   border: 1px solid var(--border);

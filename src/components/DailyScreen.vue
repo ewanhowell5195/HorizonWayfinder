@@ -1,14 +1,15 @@
 <script setup>
   import { vTooltip } from "easy-tooltips-vue"
   import { computed, ref, watch } from "vue"
-  import { DAILY_TIME, dailyKey, dayLabel, firstDay, keyDay, todayUtc, untilLabel } from "../lib/daily.js"
   import { ROUNDS } from "../lib/game.js"
+  import { DAILY_TIME, dailyKey, dailyPath, dayLabel, firstDay, keyDay, todayUtc, untilLabel } from "../lib/daily.js"
   import { timeLabel } from "../lib/rules.js"
   import ArrowIcon from "./ArrowIcon.vue"
   import DailyGraph from "./DailyGraph.vue"
   import MenuScreen from "./MenuScreen.vue"
+  import NavLink from "./NavLink.vue"
 
-  const props = defineProps({ visible: Boolean, ready: Boolean, mode: String, unplayed: { type: Array, default: () => [] }, today: Object, focus: Object, results: Object, progress: Array, finished: Array, history: Array, now: Number, max: Number })
+  const props = defineProps({ visible: Boolean, ready: Boolean, mode: String, unplayed: { type: Array, default: () => [] }, today: Object, focus: Object, results: Object, progress: Array, finished: Array, history: Array, now: Number, max: Number, resultsUrl: Function })
   const emit = defineEmits(["mode", "play", "replay", "open", "today", "results"])
   const MODES = [["normal", "Normal"], ["hard", "Hard"]]
   const MODE_INFO = {
@@ -139,10 +140,10 @@
       </div>
       <DailyGraph v-if="result" class="graph" :spread="result.spread" :score="result.score" :max="max" :percentile="result.percentile" ready />
       <div class="button-row">
-        <button v-if="finished.includes(day)" class="action" type="button" :disabled="!ready" @click="emit('results', day)">View results<ArrowIcon /></button>
+        <NavLink v-if="finished.includes(day)" class="action" :href="resultsUrl(day)" :disabled="!ready" @go="emit('results', day)">View results<ArrowIcon /></NavLink>
         <button v-if="shown" class="action" :class="{ secondary: result }" type="button" :disabled="!ready || !shown.seed" @click="emit('replay', shown)">{{ playLabel(day, result) }}<ArrowIcon /></button>
         <button v-else class="action" :class="{ secondary: result }" type="button" :disabled="!ready || !today" @click="emit('play')">{{ playLabel(day, result) }}<ArrowIcon /></button>
-        <button v-if="shown" class="secondary action" type="button" @click="emit('today')">Today's daily</button>
+        <NavLink v-if="shown" class="secondary action" href="/daily" @go="emit('today')">Today's daily</NavLink>
       </div>
       <p v-if="shown" class="unscored">Past dailies are not saved.</p>
       <p v-else-if="result" class="unscored">Replays are not saved.</p>
@@ -161,11 +162,11 @@
         <template v-for="cell in cells" :key="cell.id">
           <span v-if="cell.blank" class="cell blank" aria-hidden="true"></span>
           <span v-else-if="!cell.open" class="cell closed" aria-hidden="true"><span class="date">{{ cell.date }}</span></span>
-          <button v-else v-tooltip="{ text: cellLabel(cell) }" class="cell" :class="{ played: cell.result, perfect: cell.result?.score >= max, current: cell.today, selected: cell.selected, playing: cell.playing }" :style="cell.result ? { '--share': cell.result.score / max } : null" type="button" :aria-label="cellLabel(cell)" :aria-current="cell.selected ? 'date' : null" @click="openCell(cell)">
+          <NavLink v-else v-tooltip="{ text: cellLabel(cell) }" class="cell" :class="{ played: cell.result, perfect: cell.result?.score >= max, current: cell.today, selected: cell.selected, playing: cell.playing }" :style="cell.result ? { '--share': cell.result.score / max } : null" :href="cell.today ? '/daily' : `/${dailyPath(cell.key)}`" :aria-label="cellLabel(cell)" :aria-current="cell.selected ? 'date' : null" @go="openCell(cell)">
             <span class="date">{{ cell.date }}</span>
             <span v-if="cell.result" class="mine">{{ compact(cell.result.score) }}</span>
             <span v-else-if="cell.today" class="tag">Today</span>
-          </button>
+          </NavLink>
         </template>
       </div>
     </section>
@@ -361,7 +362,7 @@
     opacity: 0.5;
   }
 
-  button.cell:hover {
+  a.cell:hover {
     background: rgba(255, 255, 255, 0.1);
     filter: none;
   }
