@@ -533,12 +533,10 @@ a.mark[href]:hover {
   display: block;
 }
 
-.screen.compact .screen-title span {
-  display: inline-block;
-}
-
-.screen.compact .screen-title span + span {
-  margin-left: 0.25em;
+.screen.compact .screen-title {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.25em;
 }
 
 .screen-title .outline, .about-title .outline {
@@ -633,14 +631,9 @@ a.mark[href]:hover {
 
   .screen-title {
     font-size: min(12vw, clamp(48px, min(7.6vw, 10vh), 116px));
-  }
-
-  .screen-title span {
-    display: inline-block;
-  }
-
-  .screen-title span + span {
-    margin-left: 0.25em;
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.25em;
   }
 
   .stat-row .stat-block strong {
